@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Plan, Setup } from "@safemonth/core";
 import {
   answerReaderQuestion,
+  type CompletionProvenance,
   extractPlan,
   type MessagePart,
   type PlanDraft,
@@ -20,11 +21,15 @@ import { ConfirmPlanCard } from "./ConfirmPlanCard";
 export const UPLOAD_PRIVACY_LINE =
   "We store your sign-in details. Plans and screenshots stay on your device; screenshots are sent to our AI provider to be read and are not saved by us.";
 
+export const FALLBACK_UPLOAD_PRIVACY_LINE =
+  "We store your sign-in details. Plans and screenshots stay on your device; screenshots and audio are sent only to ILMU (never OpenRouter fallback), and when fallback is enabled text queries may route to ILMU or OpenRouter and are not saved by us.";
+
 interface PlanImportPanelProps {
   setup: Setup | null;
   existingPlans: readonly Plan[];
   routing: RoleRouting | null;
   mode: AppMode;
+  fallbackEnabled?: boolean;
   nextPlanId: string;
   onPlanConfirmed: (plan: Plan) => void;
   onOpenManualForm: (reason: string) => void;
@@ -34,7 +39,7 @@ type ImportPhase =
   | { stage: "idle" }
   | { stage: "reading" }
   | { stage: "question"; question: ReaderQuestion; session: ReaderSession }
-  | { stage: "confirm"; draft: PlanDraft };
+  | { stage: "confirm"; draft: PlanDraft; provenance?: CompletionProvenance };
 
 function formatFailureReason(reason: string): string {
   switch (reason) {
@@ -44,6 +49,8 @@ function formatFailureReason(reason: string): string {
       return "Daily AI call quota reached. You can continue adding plans with the manual form below.";
     case "provider_not_configured":
       return "Live AI provider is not configured on the server yet. Please use the manual form below.";
+    case "capability_not_verified":
+      return "Live AI model capability is not verified yet. Please use Sample mode or the manual form below.";
     case "parse_failed":
     case "too_many_missing_fields":
     case "arithmetic_failed_twice":
@@ -59,6 +66,7 @@ export function PlanImportPanel({
   existingPlans,
   routing,
   mode,
+  fallbackEnabled = false,
   nextPlanId,
   onPlanConfirmed,
   onOpenManualForm,
@@ -136,7 +144,11 @@ export function PlanImportPanel({
           session: result.session,
         });
       } else if (result.status === "confirm") {
-        setPhase({ stage: "confirm", draft: result.draft });
+        setPhase({
+          stage: "confirm",
+          draft: result.draft,
+          ...(result.provenance ? { provenance: result.provenance } : {}),
+        });
       } else {
         const msg = formatFailureReason(result.reason);
         setErrorBanner(msg);
@@ -163,7 +175,11 @@ export function PlanImportPanel({
         session: next.session,
       });
     } else if (next.status === "confirm") {
-      setPhase({ stage: "confirm", draft: next.draft });
+      setPhase({
+        stage: "confirm",
+        draft: next.draft,
+        ...(next.provenance ? { provenance: next.provenance } : {}),
+      });
     } else {
       const msg = formatFailureReason(next.reason);
       setErrorBanner(msg);
@@ -178,13 +194,14 @@ export function PlanImportPanel({
         Import Plan from Screenshot or Text
       </h2>
       <p className="mt-1 rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-700">
-        {UPLOAD_PRIVACY_LINE}
+        {fallbackEnabled ? FALLBACK_UPLOAD_PRIVACY_LINE : UPLOAD_PRIVACY_LINE}
       </p>
 
       {phase.stage === "confirm" ? (
         <div className="mt-4">
           <ConfirmPlanCard
             draft={phase.draft}
+            {...(phase.provenance ? { provenance: phase.provenance } : {})}
             originalText={pastedText}
             originalImageUrl={imageUrl}
             nextId={nextPlanId}

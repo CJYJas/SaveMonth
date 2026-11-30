@@ -1,8 +1,10 @@
 import type {
+  CompletionProvenance,
   CompletionRequest,
   CompletionResponse,
   Provider,
   ProviderCapabilities,
+  TokenUsage,
   ToolCall,
 } from "../provider";
 
@@ -12,6 +14,7 @@ export interface ProxyProviderConfig {
   capabilities?: Partial<ProviderCapabilities>;
   fetchImpl?: typeof fetch;
   name?: string;
+  onFallbackEnabled?: (enabled: boolean) => void;
 }
 
 /**
@@ -29,6 +32,7 @@ export function createProxyProvider(config: ProxyProviderConfig): Provider {
 
   return {
     name: config.name ?? "proxy",
+    isProxy: true,
     capabilities,
     async complete(req: CompletionRequest): Promise<CompletionResponse> {
       const token = await config.getToken();
@@ -50,6 +54,7 @@ export function createProxyProvider(config: ProxyProviderConfig): Provider {
           tools: req.tools,
           jsonSchema: req.jsonSchema,
           temperature: req.temperature,
+          ...(req.cascadeTier ? { cascadeTier: req.cascadeTier } : {}),
         }),
       });
 
@@ -74,12 +79,22 @@ export function createProxyProvider(config: ProxyProviderConfig): Provider {
         return {};
       }
       const record = payload as Record<string, unknown>;
+      if (typeof record.fallbackEnabled === "boolean") {
+        config.onFallbackEnabled?.(record.fallbackEnabled);
+      }
+
       const out: CompletionResponse = {};
       if (typeof record.text === "string") {
         out.text = record.text;
       }
       if (Array.isArray(record.toolCalls)) {
         out.toolCalls = record.toolCalls as ToolCall[];
+      }
+      if (typeof record.usage === "object" && record.usage !== null) {
+        out.usage = record.usage as TokenUsage;
+      }
+      if (typeof record.provenance === "object" && record.provenance !== null) {
+        out.provenance = record.provenance as CompletionProvenance;
       }
       return out;
     },

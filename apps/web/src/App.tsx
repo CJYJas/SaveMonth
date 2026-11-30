@@ -45,6 +45,7 @@ export function App() {
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   const [mode, setMode] = useState<AppMode>(publishableKey ? "live" : "sample");
   const [tokenGetter, setTokenGetter] = useState<TokenGetter | null>(null);
+  const [fallbackEnabled, setFallbackEnabled] = useState(false);
   const [manualNotice, setManualNotice] = useState<string | null>(null);
   const storageRef = useRef<LocalStorageService | null>(null);
   if (!storageRef.current) {
@@ -76,7 +77,12 @@ export function App() {
 
   const routing = useMemo(
     () =>
-      tokenGetter ? createBrowserRoleRouting({ getToken: tokenGetter }) : null,
+      tokenGetter
+        ? createBrowserRoleRouting({
+            getToken: tokenGetter,
+            onFallbackEnabled: setFallbackEnabled,
+          })
+        : null,
     [tokenGetter],
   );
 
@@ -325,6 +331,7 @@ export function App() {
               existingPlans={plans}
               routing={routing}
               mode={mode}
+              fallbackEnabled={fallbackEnabled}
               nextPlanId={nextPlanId(plans)}
               onPlanConfirmed={(plan) => {
                 const nextPlans = [...plans, plan];

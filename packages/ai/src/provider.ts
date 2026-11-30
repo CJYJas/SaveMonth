@@ -81,6 +81,7 @@ export interface Provider {
   name: string;
   providerId?: string;
   model?: string;
+  isProxy?: boolean;
   capabilities: ProviderCapabilities;
   complete(req: CompletionRequest): Promise<CompletionResponse>;
 }
@@ -258,15 +259,24 @@ export async function completeWithCascade(
   }> = [];
 
   if (startTier === "primary") {
-    stages.push({ tier: "primary", provider: route.primary, maxAttempts: 2 });
-    if (route.escalation && route.escalation !== route.primary) {
+    stages.push({
+      tier: "primary",
+      provider: route.primary,
+      // Server handles transport retry & transport cascade for proxy providers; browser must not double-send HTTP calls.
+      maxAttempts: route.primary.isProxy ? 1 : 2,
+    });
+    if (
+      !route.primary.isProxy &&
+      route.escalation &&
+      route.escalation !== route.primary
+    ) {
       stages.push({
         tier: "escalation",
         provider: route.escalation,
         maxAttempts: 1,
       });
     }
-    if (canFallback && route.fallback) {
+    if (!route.primary.isProxy && canFallback && route.fallback) {
       stages.push({
         tier: "fallback",
         provider: route.fallback,
@@ -281,7 +291,7 @@ export async function completeWithCascade(
         maxAttempts: 1,
       });
     }
-    if (canFallback && route.fallback) {
+    if (!route.escalation?.isProxy && canFallback && route.fallback) {
       stages.push({
         tier: "fallback",
         provider: route.fallback,

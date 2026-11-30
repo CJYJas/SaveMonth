@@ -1,5 +1,6 @@
 import type { FixRedMonthResult, VerifiedFix } from "@safemonth/ai";
 import { formatSenToRM } from "../format";
+import { ProvenanceBadge } from "./ProvenanceBadge";
 
 interface FixTraceViewProps {
   result: FixRedMonthResult;
@@ -10,9 +11,12 @@ export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
   return (
     <div className="mt-4 space-y-4 rounded-md border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-slate-900">
-          Reasoning Trace
-        </h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold text-slate-900">
+            Reasoning Trace
+          </h3>
+          <ProvenanceBadge provenance={result.provenance} />
+        </div>
         <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
           {result.usedFallbackTemplate
             ? "Verified engine template"

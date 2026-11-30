@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Plan, Setup } from "@safemonth/core";
 import {
   analyzeFees,
+  type CompletionProvenance,
   draftHardshipLetter,
   type FeeAnalysisResult,
   type RoleRouting,
@@ -10,6 +11,7 @@ import feeKb from "../../../../data/fee-knowledge-base.json";
 import type { AppMode } from "../auth/AuthControls";
 import { formatSenToRM } from "../format";
 import { createSampleRouting } from "../sample/sampleFlow";
+import { ProvenanceBadge } from "./ProvenanceBadge";
 
 interface FeesAndDrafterPanelProps {
   setup: Setup | null;
@@ -18,6 +20,7 @@ interface FeesAndDrafterPanelProps {
   mode: AppMode;
   initialFeeResult?: FeeAnalysisResult | null;
   initialDraftText?: string;
+  initialDraftProvenance?: CompletionProvenance;
 }
 
 export function FeesAndDrafterPanel({
@@ -27,6 +30,7 @@ export function FeesAndDrafterPanel({
   mode,
   initialFeeResult = null,
   initialDraftText = "",
+  initialDraftProvenance,
 }: FeesAndDrafterPanelProps) {
   const [termsText, setTermsText] = useState(
     "A late payment fee of RM10 applies if payment is received after the due date.",
@@ -40,6 +44,9 @@ export function FeesAndDrafterPanel({
   const [issuer, setIssuer] = useState("");
   const [draftText, setDraftText] = useState(initialDraftText);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  const [draftProvenance, setDraftProvenance] = useState<
+    CompletionProvenance | undefined
+  >(initialDraftProvenance);
   const [draftBusy, setDraftBusy] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
 
@@ -94,6 +101,7 @@ export function FeesAndDrafterPanel({
         routing: activeRouting,
       });
       setDraftText(res.draftText);
+      setDraftProvenance(res.provenance);
       setDraftNote(
         res.usedFallbackTemplate
           ? "Generated from deterministic engine template (ungrounded model output rejected)."
@@ -145,6 +153,11 @@ export function FeesAndDrafterPanel({
 
         {feeResult && (
           <div className="mt-3 space-y-2">
+            {feeResult.provenance && (
+              <div>
+                <ProvenanceBadge provenance={feeResult.provenance} />
+              </div>
+            )}
             {feeResult.verifiedFees.map((fee, idx) => (
               <div
                 key={`${fee.name}-${idx}`}
@@ -204,8 +217,13 @@ export function FeesAndDrafterPanel({
           </button>
         </div>
 
-        {draftNote && (
-          <p className="mt-2 text-xs text-slate-600">{draftNote}</p>
+        {(draftNote || draftProvenance) && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {draftNote && (
+              <p className="text-xs text-slate-600">{draftNote}</p>
+            )}
+            <ProvenanceBadge provenance={draftProvenance} />
+          </div>
         )}
 
         <textarea

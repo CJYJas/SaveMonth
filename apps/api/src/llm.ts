@@ -1,11 +1,12 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { CascadeTier } from "@safemonth/ai";
 import { createQuotaChecker, type QuotaChecker } from "./middleware/quota";
 import {
   createClerkVerifier,
   extractBearerToken,
   type TokenVerifier,
 } from "./middleware/verifyToken";
-import { createOpenRouterUpstream } from "./upstream";
+import { createLlmUpstream } from "./upstream";
 
 const ALLOWED_ROLES = new Set([
   "reader",
@@ -31,6 +32,10 @@ export interface LlmLogEntry {
   timestamp: string;
   role: string;
   status: number;
+  provider?: string;
+  model?: string;
+  escalated?: boolean;
+  fellBack?: boolean;
 }
 
 export type UpstreamHandler = (input: {
@@ -47,10 +52,10 @@ export interface LlmHandlerDeps {
 }
 
 const defaultUpstream: UpstreamHandler = (input) =>
-  createOpenRouterUpstream()(input);
+  createLlmUpstream()(input);
 
 function defaultLog(entry: LlmLogEntry): void {
-  // Logs metadata only (userId, timestamp, role, status). Never request/response bodies.
+  // Logs metadata only (userId, timestamp, role, status, optional provenance metadata). Never bodies.
   console.info(JSON.stringify(entry));
 }
 
@@ -58,6 +63,35 @@ function extractRoleMetadata(body: unknown): string {
   if (typeof body !== "object" || body === null) return "unknown";
   const role = (body as Record<string, unknown>).role;
   return typeof role === "string" && ALLOWED_ROLES.has(role) ? role : "unknown";
+}
+
+function extractRequestedTier(body: unknown): CascadeTier {
+  if (typeof body !== "object" || body === null) return "primary";
+  const tier = (body as Record<string, unknown>).cascadeTier;
+  return tier === "escalation" || tier === "fallback" ? tier : "primary";
+}
+
+function extractProvenanceMetadata(body: unknown): {
+  provider?: string;
+  model?: string;
+  escalated?: boolean;
+  fellBack?: boolean;
+} | null {
+  if (typeof body !== "object" || body === null) return null;
+  const prov = (body as Record<string, unknown>).provenance;
+  if (typeof prov !== "object" || prov === null) return null;
+  const rec = prov as Record<string, unknown>;
+  const out: {
+    provider?: string;
+    model?: string;
+    escalated?: boolean;
+    fellBack?: boolean;
+  } = {};
+  if (typeof rec.provider === "string") out.provider = rec.provider;
+  if (typeof rec.model === "string") out.model = rec.model;
+  if (typeof rec.escalated === "boolean") out.escalated = rec.escalated;
+  if (typeof rec.fellBack === "boolean") out.fellBack = rec.fellBack;
+  return out;
 }
 
 /**
@@ -108,8 +142,9 @@ export async function handleLlm(
   }
 
   const verifiedUserId = authResult.userId;
+  const requestedTier = extractRequestedTier(req.body);
   const quota = deps.quota ?? createQuotaChecker(undefined, { now });
-  const quotaResult = await quota.check(verifiedUserId);
+  const quotaResult = await quota.check(verifiedUserId, requestedTier);
 
   if (!quotaResult.ok) {
     const res: LlmProxyResponse = {
@@ -131,8 +166,14 @@ export async function handleLlm(
     body: req.body,
   });
 
+  const provMeta = extractProvenanceMetadata(upstreamRes.body);
   if (upstreamRes.status >= 200 && upstreamRes.status < 300) {
-    await quota.increment(verifiedUserId);
+    const usedEscalation =
+      requestedTier === "escalation" || provMeta?.escalated === true;
+    await quota.increment(
+      verifiedUserId,
+      usedEscalation ? "escalation" : "primary",
+    );
   }
 
   log({
@@ -140,6 +181,7 @@ export async function handleLlm(
     timestamp: now().toISOString(),
     role,
     status: upstreamRes.status,
+    ...(provMeta ?? {}),
   });
 
   return upstreamRes;

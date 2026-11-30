@@ -10,10 +10,15 @@ import {
   solvePurchase,
   type SolveResult,
 } from "@safemonth/core";
-import { parseConstraints, type RoleRouting } from "@safemonth/ai";
+import {
+  type CompletionProvenance,
+  parseConstraints,
+  type RoleRouting,
+} from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
 import { formatSenToRM } from "../format";
 import { createSampleRouting } from "../sample/sampleFlow";
+import { ProvenanceBadge } from "./ProvenanceBadge";
 
 interface ConstraintSolverPanelProps {
   setup: Setup | null;
@@ -23,6 +28,7 @@ interface ConstraintSolverPanelProps {
   initialConstraints?: Constraint[];
   initialNotUnderstood?: string[];
   initialResult?: SolveResult | null;
+  initialProvenance?: CompletionProvenance;
   onPreviewOption: (option: { schedule: Schedule; purchase: Purchase }) => void;
 }
 
@@ -52,6 +58,7 @@ export function ConstraintSolverPanel({
   initialConstraints = [],
   initialNotUnderstood = [],
   initialResult = null,
+  initialProvenance,
   onPreviewOption,
 }: ConstraintSolverPanelProps) {
   const [purchaseName, setPurchaseName] = useState("Laptop");
@@ -65,6 +72,9 @@ export function ConstraintSolverPanel({
   const [notUnderstood, setNotUnderstood] =
     useState<string[]>(initialNotUnderstood);
   const [result, setResult] = useState<SolveResult | null>(initialResult);
+  const [parseProvenance, setParseProvenance] = useState<
+    CompletionProvenance | undefined
+  >(initialProvenance);
   const [busy, setBusy] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -97,6 +107,7 @@ export function ConstraintSolverPanel({
       });
       setConstraints(parsed.constraints);
       setNotUnderstood(parsed.notUnderstood);
+      setParseProvenance(parsed.provenance);
       setResult(null);
     } catch {
       setErrorBanner("Could not parse constraints right now.");
@@ -270,6 +281,12 @@ export function ConstraintSolverPanel({
           Confirm &amp; Solve
         </button>
       </div>
+
+      {parseProvenance && (
+        <div className="mt-2">
+          <ProvenanceBadge provenance={parseProvenance} />
+        </div>
+      )}
 
       {constraints.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">

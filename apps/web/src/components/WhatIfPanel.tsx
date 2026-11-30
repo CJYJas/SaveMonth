@@ -14,6 +14,7 @@ import {
   SAMPLE_DEMO_PURCHASE_QUESTION,
 } from "../sample/sampleFlow";
 import { FixTraceView } from "./FixTraceView";
+import { ProvenanceBadge } from "./ProvenanceBadge";
 
 interface WhatIfPanelProps {
   setup: Setup | null;
@@ -128,6 +129,10 @@ export function WhatIfPanel({
         setErrorBanner(
           "Live AI provider is not configured on the server yet.",
         );
+      } else if (code === "capability_not_verified") {
+        setErrorBanner(
+          "Live AI model capability is not verified yet. Use Sample mode or run pnpm probe:ilmu.",
+        );
       } else {
         setErrorBanner(
           "Could not complete the what-if check right now. Your baseline schedule is unchanged.",
@@ -191,11 +196,14 @@ export function WhatIfPanel({
       {activeResult && (
         <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
-              {activeResult.usedFallbackTemplate
-                ? "Verified engine template (ungrounded model output rejected)"
-                : "Verified against core"}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                {activeResult.usedFallbackTemplate
+                  ? "Verified engine template (ungrounded model output rejected)"
+                  : "Verified against core"}
+              </span>
+              <ProvenanceBadge provenance={activeResult.provenance} />
+            </div>
             <button
               type="button"
               onClick={onClearResult}

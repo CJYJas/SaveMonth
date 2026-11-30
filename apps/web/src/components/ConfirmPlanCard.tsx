@@ -1,6 +1,12 @@
 import { useState } from "react";
 import type { Plan } from "@safemonth/core";
-import type { FieldConfidence, PlanDraft, ReaderFieldKey } from "@safemonth/ai";
+import type {
+  CompletionProvenance,
+  FieldConfidence,
+  PlanDraft,
+  ReaderFieldKey,
+} from "@safemonth/ai";
+import { ProvenanceBadge } from "./ProvenanceBadge";
 import {
   acceptFlaggedField,
   canConfirmPlan,
@@ -14,6 +20,7 @@ import { formatSenToRM } from "../format";
 
 interface ConfirmPlanCardProps {
   draft: PlanDraft;
+  provenance?: CompletionProvenance;
   originalText: string;
   originalImageUrl: string | null;
   nextId: string;
@@ -51,6 +58,7 @@ function formatConfidence(conf: FieldConfidence): string {
 
 export function ConfirmPlanCard({
   draft,
+  provenance,
   originalText,
   originalImageUrl,
   nextId,
@@ -114,9 +122,12 @@ export function ConfirmPlanCard({
   return (
     <div className="rounded-lg border border-slate-300 bg-white p-5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-semibold text-slate-900">
-          Confirm Extracted Plan
-        </h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-base font-semibold text-slate-900">
+            Confirm Extracted Plan
+          </h3>
+          <ProvenanceBadge provenance={provenance} />
+        </div>
         <span className="text-xs text-slate-600">
           Every extracted plan requires explicit confirmation before entering
           your schedule.

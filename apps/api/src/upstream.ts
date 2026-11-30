@@ -1,21 +1,31 @@
 import {
+  type CascadeTier,
   type CompletionRequest,
+  completeWithCascade,
   completeWithRouting,
+  type CompletionRole,
+  type Provider,
   type ProviderCapabilities,
-  type Role,
+  ROLE_MODEL_CONFIG,
+  MODEL_CAPABILITIES,
   type RoleRouting,
   type ToolDef,
 } from "@safemonth/ai";
-import { createOpenRouterProvider } from "@safemonth/ai/server";
+import {
+  createIlmuStubProvider,
+  createOpenRouterProvider,
+} from "@safemonth/ai/server";
 import type { UpstreamHandler } from "./llm";
 
-const VALID_ROLES: readonly Role[] = [
+const VALID_COMPLETION_ROLES: readonly CompletionRole[] = [
   "reader",
   "agent",
   "constraints",
   "fees",
   "drafter",
 ];
+
+const VALID_TIERS = new Set<CascadeTier>(["primary", "escalation", "fallback"]);
 
 function parseBoolFlag(raw: string | undefined, fallback: boolean): boolean {
   if (raw === undefined || raw.trim() === "") return fallback;
@@ -39,7 +49,7 @@ function parseCompletionRequest(body: unknown): CompletionRequest | null {
 
   if (
     typeof record.role !== "string" ||
-    !VALID_ROLES.includes(record.role as Role)
+    !VALID_COMPLETION_ROLES.includes(record.role as CompletionRole)
   ) {
     return null;
   }
@@ -47,7 +57,7 @@ function parseCompletionRequest(body: unknown): CompletionRequest | null {
   if (!Array.isArray(record.messages)) return null;
 
   const req: CompletionRequest = {
-    role: record.role as Role,
+    role: record.role as CompletionRole,
     system: record.system,
     messages: record.messages as CompletionRequest["messages"],
   };
@@ -59,6 +69,12 @@ function parseCompletionRequest(body: unknown): CompletionRequest | null {
   }
   if (typeof record.temperature === "number") {
     req.temperature = record.temperature;
+  }
+  if (
+    typeof record.cascadeTier === "string" &&
+    VALID_TIERS.has(record.cascadeTier as CascadeTier)
+  ) {
+    req.cascadeTier = record.cascadeTier as CascadeTier;
   }
   return req;
 }
@@ -74,7 +90,7 @@ function buildRoleRouting(
   const capabilities = readCapabilities(env);
 
   const routing = {} as RoleRouting;
-  for (const role of VALID_ROLES) {
+  for (const role of VALID_COMPLETION_ROLES) {
     const roleUpper = role.toUpperCase();
     const primaryModel =
       env[`OPENROUTER_MODEL_${roleUpper}`]?.trim() || defaultModel;
@@ -141,6 +157,133 @@ export function createOpenRouterUpstream(
     } catch (err) {
       if (err instanceof Error && err.message === "not_configured") {
         return { status: 501, body: { error: "provider_not_configured" } };
+      }
+      return { status: 502, body: { error: "provider_error" } };
+    }
+  };
+}
+
+export interface LlmUpstreamFactories {
+  createIlmuModelProvider?: (opts: {
+    apiKey: string;
+    baseUrl: string;
+    model: string;
+    capabilities: ProviderCapabilities;
+    fetchImpl?: typeof fetch;
+  }) => Provider;
+  createOpenRouterModelProvider?: (opts: {
+    apiKey: string;
+    model: string;
+    baseUrl?: string;
+    capabilities?: Partial<ProviderCapabilities>;
+    fetchImpl?: typeof fetch;
+  }) => Provider;
+}
+
+/**
+ * Create the primary ILMU-first proxy upstream using `models.config.ts` and `completeWithCascade`.
+ * OpenRouter fallback is OFF by default (`ALLOW_FALLBACK=false`) and permanently disabled for `reader`.
+ */
+export function createLlmUpstream(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  fetchImpl?: typeof fetch,
+  factories: LlmUpstreamFactories = {},
+): UpstreamHandler {
+  return async ({ body }) => {
+    const ilmuApiKey = env.ILMU_API_KEY?.trim() ?? "";
+    const ilmuBaseUrl = env.ILMU_API_URL?.trim() ?? "";
+    if (!ilmuApiKey || !ilmuBaseUrl) {
+      return { status: 501, body: { error: "provider_not_configured" } };
+    }
+
+    const completionReq = parseCompletionRequest(body);
+    if (!completionReq) {
+      return { status: 400, body: { error: "invalid_request" } };
+    }
+
+    const allowFallback =
+      env.ALLOW_FALLBACK?.trim().toLowerCase() === "true";
+    const openRouterKey = env.OPENROUTER_API_KEY?.trim() ?? "";
+    const openRouterModel = env.OPENROUTER_MODEL?.trim() ?? "";
+    const openRouterBaseUrl = env.OPENROUTER_BASE_URL?.trim() || undefined;
+    const buildOpenRouter =
+      factories.createOpenRouterModelProvider ?? createOpenRouterProvider;
+    const buildIlmu =
+      factories.createIlmuModelProvider ?? (() => createIlmuStubProvider());
+
+    const routing = {} as RoleRouting;
+    for (const role of VALID_COMPLETION_ROLES) {
+      const spec = ROLE_MODEL_CONFIG[role];
+      const primaryCaps = MODEL_CAPABILITIES[spec.primary] ?? {
+        image: false,
+        jsonMode: false,
+        toolCalling: false,
+        temperature: false,
+      };
+      const primary = buildIlmu({
+        apiKey: ilmuApiKey,
+        baseUrl: ilmuBaseUrl,
+        model: spec.primary,
+        capabilities: primaryCaps,
+        ...(fetchImpl ? { fetchImpl } : {}),
+      });
+
+      const escalation = spec.escalation
+        ? buildIlmu({
+            apiKey: ilmuApiKey,
+            baseUrl: ilmuBaseUrl,
+            model: spec.escalation,
+            capabilities: MODEL_CAPABILITIES[spec.escalation] ?? {
+              image: false,
+              jsonMode: false,
+              toolCalling: false,
+              temperature: false,
+            },
+            ...(fetchImpl ? { fetchImpl } : {}),
+          })
+        : undefined;
+
+      const fallback =
+        allowFallback &&
+        spec.fallbackAllowed &&
+        openRouterKey &&
+        openRouterModel
+          ? buildOpenRouter({
+              apiKey: openRouterKey,
+              model: openRouterModel,
+              ...(openRouterBaseUrl ? { baseUrl: openRouterBaseUrl } : {}),
+              ...(fetchImpl ? { fetchImpl } : {}),
+            })
+          : undefined;
+
+      routing[role] = {
+        primary,
+        ...(escalation ? { escalation } : {}),
+        ...(fallback ? { fallback } : {}),
+        fallbackAllowed: spec.fallbackAllowed,
+      };
+    }
+
+    try {
+      const routed = await completeWithCascade(completionReq, routing, {
+        allowFallback,
+      });
+      return {
+        status: 200,
+        body: {
+          ...routed.response,
+          provenance: routed.provenance,
+          ...(allowFallback ? { fallbackEnabled: true } : {}),
+        },
+      };
+    } catch (err) {
+      if (err instanceof Error) {
+        if (err.message === "not_configured") {
+          return { status: 501, body: { error: "provider_not_configured" } };
+        }
+        if (err.message.toLowerCase().startsWith("capability not verified")) {
+          return { status: 501, body: { error: "capability_not_verified" } };
+        }
       }
       return { status: 502, body: { error: "provider_error" } };
     }
