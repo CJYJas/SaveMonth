@@ -1,0 +1,112 @@
+export {
+  completeWithRouting,
+  hasRequiredCapabilities,
+  type CompletionRequest,
+  type CompletionResponse,
+  type Message,
+  type MessagePart,
+  type Provider,
+  type ProviderCapabilities,
+  type Role,
+  type RoleRoute,
+  type RoleRouting,
+  type RoutedCompletionResult,
+  type ToolCall,
+  type ToolDef,
+} from "./provider";
+
+export {
+  createMockProvider,
+  type MockProviderOptions,
+} from "./providers/mock";
+
+export {
+  createProxyProvider,
+  type ProxyProviderConfig,
+} from "./providers/proxy";
+
+export {
+  READER_JSON_SCHEMA,
+  READER_PROMPT_VERSION,
+  READER_SYSTEM_PROMPT,
+} from "./prompts/reader";
+
+export {
+  answerReaderQuestion,
+  extractPlan,
+  type ExtractPlanRequest,
+  type ExtractPlanResult,
+  type FieldConfidence,
+  type PlanDraft,
+  type PlanDraftValues,
+  type ReaderFieldKey,
+  type ReaderQuestion,
+  type ReaderSession,
+} from "./reader";
+
+export {
+  AGENT_PROMPT_VERSION,
+  AGENT_SYSTEM_PROMPT,
+} from "./prompts/agent";
+
+export {
+  CONSTRAINTS_JSON_SCHEMA,
+  CONSTRAINTS_PROMPT_VERSION,
+  CONSTRAINTS_SYSTEM_PROMPT,
+} from "./prompts/constraints";
+
+export {
+  parseConstraints,
+  type ParseConstraintsRequest,
+  type ParseConstraintsResult,
+} from "./constraints";
+
+export {
+  buildFixTemplateExplanation,
+  buildWhatIfTemplateExplanation,
+  formatSenToRM,
+  verifyExplanationGrounding,
+  type GroundingResult,
+} from "./validators/grounding";
+
+export {
+  FIX_RED_MONTH_TOOLS,
+  runFixRedMonthAgent,
+  runWhatIfAgent,
+  WHAT_IF_TOOLS,
+  type FixRedMonthRequest,
+  type FixRedMonthResult,
+  type RejectedCandidate,
+  type VerifiedFix,
+  type WhatIfRequest,
+  type WhatIfResult,
+} from "./agent";
+
+export {
+  FEES_JSON_SCHEMA,
+  FEES_PROMPT_VERSION,
+  FEES_SYSTEM_PROMPT,
+} from "./prompts/fees";
+
+export {
+  analyzeFees,
+  verifyFeeItems,
+  type AnalyzeFeesRequest,
+  type FeeAnalysisResult,
+  type FeeKnowledgeEntry,
+  type RawFeeItem,
+  type RejectedFee,
+  type VerifiedFee,
+} from "./fees";
+
+export {
+  DRAFTER_PROMPT_VERSION,
+  DRAFTER_SYSTEM_PROMPT,
+} from "./prompts/drafter";
+
+export {
+  buildHardshipTemplate,
+  draftHardshipLetter,
+  type DraftHardshipRequest,
+  type DraftHardshipResult,
+} from "./drafter";

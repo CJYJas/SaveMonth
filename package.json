@@ -1,0 +1,16 @@
+{
+  "name": "safemonth",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "dev": "pnpm --filter @safemonth/web dev",
+    "test": "vitest run",
+    "typecheck": "pnpm -r typecheck",
+    "eval": "pnpm --filter @safemonth/eval eval"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

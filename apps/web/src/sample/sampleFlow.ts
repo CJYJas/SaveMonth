@@ -1,0 +1,211 @@
+import type { Plan, Purchase, Setup } from "@safemonth/core";
+import { createMockProvider, type RoleRouting } from "@safemonth/ai";
+import samplePlans from "../../../../data/sample-plans.json";
+
+export const SAMPLE_FIXTURE_SETUP: Setup = samplePlans.setup;
+export const SAMPLE_FIXTURE_PLANS: Plan[] = samplePlans.plans;
+
+export const SAMPLE_PLAN_A_TEXT =
+  "Sample phone plan | RM600/bulan x 4 remaining | First due 2026-12";
+export const SAMPLE_PLAN_B_TEXT =
+  "Sample appliance plan | RM700 x 2 months | Due 01/15/2027";
+export const SAMPLE_DEMO_PURCHASE_QUESTION =
+  "Can I buy a RM3,000 laptop in March?";
+
+const ENGINE_04_PURCHASE: Purchase = {
+  name: "Laptop",
+  amountSen: 300000,
+  month: "2027-03",
+  method: "cash",
+};
+
+function makeSampleReaderJson(fields: {
+  name: string;
+  monthlyAmount: string;
+  remainingInstalments: string;
+  firstDueMonth: string;
+}): string {
+  return JSON.stringify({
+    plans: [
+      {
+        name: { value: fields.name, sourceText: fields.name },
+        monthlyAmount: {
+          value: fields.monthlyAmount,
+          sourceText: fields.monthlyAmount,
+        },
+        remainingInstalments: {
+          value: fields.remainingInstalments,
+          sourceText: fields.remainingInstalments,
+        },
+        firstDueMonth: {
+          value: fields.firstDueMonth,
+          sourceText: fields.firstDueMonth,
+        },
+      },
+    ],
+  });
+}
+
+export type SampleScenario =
+  | "planA"
+  | "planB"
+  | "whatIf"
+  | "fix"
+  | "constraints"
+  | "fees"
+  | "drafter";
+
+/**
+ * Deterministic offline RoleRouting for Sample mode (no auth, no network, no model).
+ */
+export function createSampleRouting(scenario: SampleScenario): RoleRouting {
+  let provider = createMockProvider();
+
+  if (scenario === "planA") {
+    const s600 = makeSampleReaderJson({
+      name: "Sample phone plan",
+      monthlyAmount: "RM600",
+      remainingInstalments: "4",
+      firstDueMonth: "2026-12",
+    });
+    const s500 = makeSampleReaderJson({
+      name: "Sample phone plan",
+      monthlyAmount: "RM500",
+      remainingInstalments: "4",
+      firstDueMonth: "2026-12",
+    });
+    provider = createMockProvider({
+      name: "sample-reader-planA",
+      responses: [{ text: s600 }, { text: s500 }, { text: s600 }],
+    });
+  } else if (scenario === "planB") {
+    const sB = makeSampleReaderJson({
+      name: "Sample appliance plan",
+      monthlyAmount: "RM700",
+      remainingInstalments: "2",
+      firstDueMonth: "01/15/2027",
+    });
+    provider = createMockProvider({
+      name: "sample-reader-planB",
+      responses: [{ text: sB }, { text: sB }, { text: sB }],
+    });
+  } else if (scenario === "whatIf") {
+    provider = createMockProvider({
+      name: "sample-whatif",
+      responses: [
+        {
+          toolCalls: [
+            {
+              id: "sample-sim-1",
+              name: "simulate_purchase",
+              arguments: {
+                name: "Laptop",
+                amountSen: 300000,
+                month: "2027-03",
+                method: "cash",
+              },
+            },
+          ],
+        },
+        {
+          text: "No: buying the RM3,000.00 laptop with cash in 2027-03 turns March red at -RM2,100.00.",
+        },
+      ],
+    });
+  } else if (scenario === "fix") {
+    provider = createMockProvider({
+      name: "sample-fix",
+      responses: [
+        {
+          toolCalls: [
+            {
+              id: "sample-move",
+              name: "move_purchase",
+              arguments: {
+                purchase: ENGINE_04_PURCHASE,
+                newMonth: "2027-04",
+              },
+            },
+            {
+              id: "sample-prepay",
+              name: "prepay_plan",
+              arguments: { planId: "B", month: "2026-12" },
+            },
+            {
+              id: "sample-inst6",
+              name: "simulate_purchase",
+              arguments: {
+                name: "Laptop",
+                amountSen: 300000,
+                month: "2027-03",
+                method: "instalment",
+                n: 6,
+                totalInterestSen: 0,
+              },
+            },
+          ],
+        },
+        {
+          text: "A 6-month 0% instalment from 2027-03 keeps March green at RM400.00; moving cash to 2027-04 and prepaying Plan B in 2026-12 were rejected.",
+        },
+      ],
+    });
+  } else if (scenario === "constraints") {
+    provider = createMockProvider({
+      name: "sample-constraints",
+      responses: [
+        {
+          text: JSON.stringify({
+            constraints: [
+              {
+                type: "no_new_instalments",
+                sourceText: "no new instalments",
+              },
+              {
+                type: "protect_savings",
+                sourceText: "keep savings untouched",
+              },
+            ],
+            unparsed: [],
+          }),
+        },
+      ],
+    });
+  } else if (scenario === "fees") {
+    provider = createMockProvider({
+      name: "sample-fees",
+      responses: [
+        {
+          text: JSON.stringify({
+            fees: [
+              {
+                name: "late_payment",
+                amountSen: 1000,
+                condition: "payment received after due date",
+                quote:
+                  "A late payment fee of RM10 applies if payment is received after the due date.",
+              },
+            ],
+          }),
+        },
+      ],
+    });
+  } else if (scenario === "drafter") {
+    provider = createMockProvider({
+      name: "sample-drafter",
+      responses: [
+        {
+          text: "Dear Issuer, my 12-month schedule shows tight cash flow in 2027-01 and 2027-02 at RM200.00 net due to RM600.00 and RM700.00 monthly instalments. I kindly request a restructuring option.",
+        },
+      ],
+    });
+  }
+
+  return {
+    reader: { primary: provider, fallback: provider },
+    agent: { primary: provider, fallback: provider },
+    constraints: { primary: provider, fallback: provider },
+    fees: { primary: provider, fallback: provider },
+    drafter: { primary: provider, fallback: provider },
+  };
+}

@@ -1,0 +1,954 @@
+import { z } from "zod";
+import {
+  buildSchedule,
+  ConstraintSchema,
+  type Plan,
+  prepayPlan,
+  type Purchase,
+  PurchaseSchema,
+  runMonteCarlo,
+  type Schedule,
+  ScheduleInputSchema,
+  type Setup,
+  solvePurchase,
+  YearMonthSchema,
+} from "@safemonth/core";
+import { AGENT_SYSTEM_PROMPT } from "./prompts/agent";
+import {
+  completeWithRouting,
+  type Message,
+  type RoleRouting,
+  type ToolDef,
+} from "./provider";
+import {
+  buildFixTemplateExplanation,
+  buildWhatIfTemplateExplanation,
+  formatSenToRM,
+  verifyExplanationGrounding,
+} from "./validators/grounding";
+
+const MAX_TOOL_CALLS = 8;
+const MAX_FIXES_SHOWN = 3;
+
+export const WHAT_IF_TOOLS: ToolDef[] = [
+  {
+    name: "get_schedule",
+    description: "Compute the baseline 12-month cash-flow schedule.",
+    parameters: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "simulate_purchase",
+    description:
+      "Simulate adding a cash or instalment purchase to the 12-month schedule.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        amountSen: { type: "integer" },
+        month: { type: "string", description: "YYYY-MM" },
+        method: { type: "string", enum: ["cash", "instalment"] },
+        n: { type: "integer" },
+        totalInterestSen: { type: "integer" },
+      },
+      required: ["amountSen", "month", "method"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_probability",
+    description:
+      "Compute Monte Carlo P(green) for a target month (with optional purchase).",
+    parameters: {
+      type: "object",
+      properties: {
+        purchase: { type: "object" },
+        month: { type: "string", description: "YYYY-MM" },
+      },
+      required: ["month"],
+      additionalProperties: false,
+    },
+  },
+];
+
+export const FIX_RED_MONTH_TOOLS: ToolDef[] = [
+  ...WHAT_IF_TOOLS,
+  {
+    name: "move_purchase",
+    description: "Move a purchase to a different YYYY-MM month.",
+    parameters: {
+      type: "object",
+      properties: {
+        purchase: { type: "object" },
+        newMonth: { type: "string", description: "YYYY-MM" },
+      },
+      required: ["newMonth"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "prepay_plan",
+    description: "Prepay remaining instalments of an existing plan in a month.",
+    parameters: {
+      type: "object",
+      properties: {
+        planId: { type: "string" },
+        month: { type: "string", description: "YYYY-MM" },
+      },
+      required: ["planId", "month"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "solve_with_constraints",
+    description:
+      "Search cash and instalment options (n=3,6,12) across the 12-month window under user constraints.",
+    parameters: {
+      type: "object",
+      properties: {
+        purchase: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            amountSen: { type: "integer" },
+          },
+          required: ["name", "amountSen"],
+        },
+        constraints: { type: "array", items: { type: "object" } },
+      },
+      required: ["purchase", "constraints"],
+      additionalProperties: false,
+    },
+  },
+];
+
+const SimulateArgsSchema = z.object({
+  name: z.string().min(1).default("Purchase"),
+  amountSen: z.number().int().positive(),
+  month: z.string(),
+  method: z.enum(["cash", "instalment"]),
+  n: z.number().int().min(2).optional(),
+  totalInterestSen: z.number().int().min(0).optional(),
+});
+
+const MovePurchaseArgsSchema = z.object({
+  purchase: PurchaseSchema.optional(),
+  newMonth: YearMonthSchema,
+});
+
+const PrepayArgsSchema = z.object({
+  planId: z.string().min(1),
+  month: YearMonthSchema,
+});
+
+const SolveArgsSchema = z.object({
+  purchase: z.object({
+    name: z.string().min(1),
+    amountSen: z.number().int().positive(),
+  }),
+  constraints: z.array(ConstraintSchema),
+});
+
+const ProbabilityArgsSchema = z.object({
+  purchase: PurchaseSchema.optional(),
+  month: YearMonthSchema,
+});
+
+export interface WhatIfRequest {
+  question: string;
+  setup: Setup;
+  plans: readonly Plan[];
+  routing: RoleRouting;
+}
+
+export interface WhatIfResult {
+  explanation: string;
+  schedule: Schedule;
+  simulatedPurchase?: Purchase;
+  toolCallCount: number;
+  usedFallbackTemplate: boolean;
+  rejectedAttempts: number;
+  groundingMismatches: string[];
+}
+
+export interface FixRedMonthRequest {
+  setup: Setup;
+  plans: readonly Plan[];
+  purchase?: Purchase;
+  routing: RoleRouting;
+  question?: string;
+}
+
+export interface VerifiedFix {
+  id: string;
+  label: string;
+  purchase?: Purchase;
+  plans: readonly Plan[];
+  schedule: Schedule;
+}
+
+export interface RejectedCandidate {
+  label: string;
+  reason: string;
+  schedule?: Schedule;
+}
+
+export interface FixRedMonthResult {
+  explanation: string;
+  verifiedFixes: VerifiedFix[];
+  rejectedCandidates: RejectedCandidate[];
+  toolCallCount: number;
+  usedFallbackTemplate: boolean;
+  rejectedAttempts: number;
+  groundingMismatches: string[];
+}
+
+interface CandidateOutcome {
+  label: string;
+  plans: readonly Plan[];
+  purchase?: Purchase;
+  schedule: Schedule;
+}
+
+function buildValidPurchaseSchedule(
+  setup: Setup,
+  plans: readonly Plan[],
+  candidatePurchase: unknown,
+): { ok: true; purchase: Purchase; schedule: Schedule } | { ok: false; error: string } {
+  const validatedPurchase = PurchaseSchema.safeParse(candidatePurchase);
+  if (!validatedPurchase.success) {
+    return {
+      ok: false,
+      error: validatedPurchase.error.issues[0]?.message ?? "Invalid purchase",
+    };
+  }
+  const validInput = ScheduleInputSchema.safeParse({
+    setup,
+    plans: [...plans],
+    purchase: validatedPurchase.data,
+  });
+  if (!validInput.success) {
+    return {
+      ok: false,
+      error:
+        validInput.error.issues[0]?.message ??
+        "Purchase month must be >= setup.startMonth",
+    };
+  }
+  return {
+    ok: true,
+    purchase: validatedPurchase.data,
+    schedule: buildSchedule(setup, plans, validatedPurchase.data),
+  };
+}
+
+function executeAgentTool(
+  name: string,
+  rawArgs: Record<string, unknown>,
+  setup: Setup,
+  plans: readonly Plan[],
+  currentPurchase?: Purchase,
+): {
+  output: unknown;
+  schedule?: Schedule;
+  purchase?: Purchase;
+  candidate?: CandidateOutcome;
+  extraCandidates?: CandidateOutcome[];
+  rejectedReason?: { label: string; reason: string };
+  extraSen: number[];
+} {
+  if (name === "get_schedule") {
+    const schedule = buildSchedule(setup, plans, currentPurchase);
+    return {
+      output: { schedule },
+      schedule,
+      extraSen: [setup.bufferSen],
+    };
+  }
+
+  if (name === "simulate_purchase") {
+    const parsedArgs = SimulateArgsSchema.safeParse(rawArgs);
+    if (!parsedArgs.success) {
+      return {
+        output: {
+          error:
+            parsedArgs.error.issues[0]?.message ?? "Invalid purchase arguments",
+        },
+        extraSen: [],
+      };
+    }
+
+    const candidateRaw =
+      parsedArgs.data.method === "cash"
+        ? {
+            name: parsedArgs.data.name,
+            amountSen: parsedArgs.data.amountSen,
+            month: parsedArgs.data.month,
+            method: "cash" as const,
+          }
+        : {
+            name: parsedArgs.data.name,
+            amountSen: parsedArgs.data.amountSen,
+            month: parsedArgs.data.month,
+            method: "instalment" as const,
+            n: parsedArgs.data.n ?? 6,
+            totalInterestSen: parsedArgs.data.totalInterestSen ?? 0,
+          };
+
+    const built = buildValidPurchaseSchedule(setup, plans, candidateRaw);
+    if (!built.ok) {
+      return { output: { error: built.error }, extraSen: [] };
+    }
+
+    const { purchase, schedule } = built;
+    const label =
+      purchase.method === "cash"
+        ? `${purchase.name} (cash in ${purchase.month})`
+        : `${purchase.name} (instalment n=${purchase.n} from ${purchase.month})`;
+
+    return {
+      output: { purchase, schedule },
+      schedule,
+      purchase,
+      candidate: { label, plans, purchase, schedule },
+      extraSen: [
+        setup.bufferSen,
+        purchase.amountSen,
+        purchase.method === "instalment" ? purchase.totalInterestSen : 0,
+      ],
+    };
+  }
+
+  if (name === "move_purchase") {
+    const parsed = MovePurchaseArgsSchema.safeParse(rawArgs);
+    if (!parsed.success) {
+      return {
+        output: {
+          error: parsed.error.issues[0]?.message ?? "Invalid move arguments",
+        },
+        extraSen: [],
+      };
+    }
+
+    const basePurchase = parsed.data.purchase ?? currentPurchase;
+    if (!basePurchase) {
+      return {
+        output: { error: "No purchase specified to move" },
+        extraSen: [],
+      };
+    }
+
+    const movedRaw = { ...basePurchase, month: parsed.data.newMonth };
+    const built = buildValidPurchaseSchedule(setup, plans, movedRaw);
+    const label = `Move ${basePurchase.name} to ${parsed.data.newMonth} (${basePurchase.method})`;
+    if (!built.ok) {
+      return {
+        output: { error: built.error },
+        rejectedReason: { label, reason: built.error },
+        extraSen: [],
+      };
+    }
+
+    return {
+      output: { purchase: built.purchase, schedule: built.schedule },
+      schedule: built.schedule,
+      purchase: built.purchase,
+      candidate: {
+        label,
+        plans,
+        purchase: built.purchase,
+        schedule: built.schedule,
+      },
+      extraSen: [setup.bufferSen, built.purchase.amountSen],
+    };
+  }
+
+  if (name === "prepay_plan") {
+    const parsed = PrepayArgsSchema.safeParse(rawArgs);
+    if (!parsed.success) {
+      return {
+        output: {
+          error: parsed.error.issues[0]?.message ?? "Invalid prepay arguments",
+        },
+        extraSen: [],
+      };
+    }
+
+    const targetPlan = plans.find((p) => p.id === parsed.data.planId);
+    const label = `Prepay ${targetPlan?.name ?? parsed.data.planId} in ${parsed.data.month}`;
+    const prepayRes = prepayPlan(
+      plans,
+      parsed.data.planId,
+      parsed.data.month,
+      setup.startMonth,
+    );
+    if (!prepayRes.ok) {
+      return {
+        output: { error: prepayRes.reason },
+        rejectedReason: { label, reason: prepayRes.reason },
+        extraSen: [],
+      };
+    }
+
+    const schedule = buildSchedule(setup, prepayRes.plans, currentPurchase);
+    return {
+      output: { plans: prepayRes.plans, schedule },
+      schedule,
+      candidate: {
+        label,
+        plans: prepayRes.plans,
+        ...(currentPurchase ? { purchase: currentPurchase } : {}),
+        schedule,
+      },
+      extraSen: [setup.bufferSen],
+    };
+  }
+
+  if (name === "solve_with_constraints") {
+    const parsed = SolveArgsSchema.safeParse(rawArgs);
+    if (!parsed.success) {
+      return {
+        output: {
+          error:
+            parsed.error.issues[0]?.message ?? "Invalid solve arguments",
+        },
+        extraSen: [],
+      };
+    }
+
+    const solveRes = solvePurchase(
+      setup,
+      plans,
+      parsed.data.purchase,
+      parsed.data.constraints,
+    );
+    const verifiedCandidates: CandidateOutcome[] = solveRes.options.map(
+      (opt) => {
+        const reVerifiedSchedule = buildSchedule(setup, plans, opt.purchase);
+        const label =
+          opt.purchase.method === "cash"
+            ? `${opt.purchase.name} (cash in ${opt.purchase.month})`
+            : `${opt.purchase.name} (instalment n=${opt.purchase.n} from ${opt.purchase.month})`;
+        return {
+          label,
+          plans,
+          purchase: opt.purchase,
+          schedule: reVerifiedSchedule,
+        };
+      },
+    );
+
+    const extraSen = [
+      setup.bufferSen,
+      parsed.data.purchase.amountSen,
+      ...parsed.data.constraints.flatMap((c) =>
+        "amountSen" in c ? [c.amountSen] : [],
+      ),
+    ];
+
+    return {
+      output: {
+        baselineRedMonths: solveRes.baselineRedMonths,
+        options: verifiedCandidates.map((c) => ({
+          purchase: c.purchase,
+          schedule: c.schedule,
+        })),
+      },
+      ...(verifiedCandidates[0]
+        ? { schedule: verifiedCandidates[0].schedule }
+        : {}),
+      extraCandidates: verifiedCandidates,
+      extraSen,
+    };
+  }
+
+  if (name === "get_probability") {
+    const parsed = ProbabilityArgsSchema.safeParse(rawArgs);
+    if (!parsed.success) {
+      return {
+        output: {
+          error:
+            parsed.error.issues[0]?.message ?? "Invalid probability arguments",
+        },
+        extraSen: [],
+      };
+    }
+
+    const activePurchase = parsed.data.purchase ?? currentPurchase;
+    const mc = runMonteCarlo(setup, plans, activePurchase);
+    const monthEntry = mc.months.find((m) => m.month === parsed.data.month);
+    if (!monthEntry) {
+      return {
+        output: { error: `Month ${parsed.data.month} is outside the window` },
+        extraSen: [],
+      };
+    }
+    return {
+      output: { month: monthEntry.month, pGreen: monthEntry.pGreen },
+      extraSen: [],
+    };
+  }
+
+  return { output: { error: `Unknown tool "${name}"` }, extraSen: [] };
+}
+
+function describeRejectionReason(
+  baselineSchedule: Schedule,
+  candidateSchedule: Schedule,
+): string {
+  const baselineReds = new Set(
+    baselineSchedule.months
+      .filter((m) => m.status === "red")
+      .map((m) => m.month),
+  );
+  const candidateReds = candidateSchedule.months.filter(
+    (m) => m.status === "red",
+  );
+  const newlyRed = candidateReds.filter((m) => !baselineReds.has(m.month));
+
+  if (newlyRed.length > 0) {
+    const details = newlyRed
+      .map((m) => `${m.month} (net ${formatSenToRM(m.netSen)})`)
+      .join(", ");
+    const verb =
+      candidateReds.length === newlyRed.length && baselineReds.size > 0
+        ? "Moves red month to"
+        : "Creates red month in";
+    return `${verb} ${details}`;
+  }
+
+  const remaining = candidateReds
+    .map((m) => `${m.month} (net ${formatSenToRM(m.netSen)})`)
+    .join(", ");
+  return `Leaves red month in ${remaining}`;
+}
+
+/**
+ * Browser-orchestrated ReAct agent for natural-language what-if queries.
+ * Executes engine tools locally, enforces max 8 tool calls, and grounds
+ * every RM figure & month against verified core outputs (with template fallback).
+ */
+export async function runWhatIfAgent(
+  req: WhatIfRequest,
+): Promise<WhatIfResult> {
+  const baselineSchedule = buildSchedule(req.setup, req.plans);
+  let activeSchedule = baselineSchedule;
+  let simulatedPurchase: Purchase | undefined;
+  const seenSchedules: Schedule[] = [baselineSchedule];
+  const extraAllowedSen: number[] = [req.setup.bufferSen];
+
+  const messages: Message[] = [{ role: "user", content: req.question }];
+  let toolCallCount = 0;
+  let candidateText = "";
+
+  for (let step = 0; step <= MAX_TOOL_CALLS; step += 1) {
+    const toolsForTurn = toolCallCount < MAX_TOOL_CALLS ? WHAT_IF_TOOLS : [];
+    const routed = await completeWithRouting(
+      {
+        role: "agent",
+        system: AGENT_SYSTEM_PROMPT,
+        messages,
+        tools: toolsForTurn,
+        temperature: 0,
+      },
+      req.routing,
+    );
+
+    const calls = routed.response.toolCalls ?? [];
+    if (calls.length > 0 && toolCallCount < MAX_TOOL_CALLS) {
+      const allowedCalls = calls.slice(0, MAX_TOOL_CALLS - toolCallCount);
+      messages.push({
+        role: "assistant",
+        content: routed.response.text ?? "",
+        toolCalls: allowedCalls,
+      });
+
+      for (const call of allowedCalls) {
+        toolCallCount += 1;
+        const exec = executeAgentTool(
+          call.name,
+          call.arguments,
+          req.setup,
+          req.plans,
+        );
+        if (exec.schedule) {
+          activeSchedule = exec.schedule;
+          seenSchedules.push(exec.schedule);
+        }
+        if (exec.purchase) {
+          simulatedPurchase = exec.purchase;
+        }
+        extraAllowedSen.push(...exec.extraSen);
+
+        messages.push({
+          role: "tool",
+          toolCallId: call.id,
+          name: call.name,
+          content: JSON.stringify(exec.output),
+        });
+      }
+      continue;
+    }
+
+    if (calls.length > 0 && toolCallCount >= MAX_TOOL_CALLS) {
+      return {
+        explanation: buildWhatIfTemplateExplanation(
+          activeSchedule,
+          simulatedPurchase,
+        ),
+        schedule: activeSchedule,
+        ...(simulatedPurchase ? { simulatedPurchase } : {}),
+        toolCallCount,
+        usedFallbackTemplate: true,
+        rejectedAttempts: 0,
+        groundingMismatches: [],
+      };
+    }
+
+    candidateText = routed.response.text?.trim() ?? "";
+    break;
+  }
+
+  if (!candidateText) {
+    return {
+      explanation: buildWhatIfTemplateExplanation(
+        activeSchedule,
+        simulatedPurchase,
+      ),
+      schedule: activeSchedule,
+      ...(simulatedPurchase ? { simulatedPurchase } : {}),
+      toolCallCount,
+      usedFallbackTemplate: true,
+      rejectedAttempts: 1,
+      groundingMismatches: ["Empty model explanation"],
+    };
+  }
+
+  const firstCheck = verifyExplanationGrounding(
+    candidateText,
+    activeSchedule,
+    extraAllowedSen,
+    seenSchedules,
+  );
+  if (firstCheck.ok) {
+    return {
+      explanation: candidateText,
+      schedule: activeSchedule,
+      ...(simulatedPurchase ? { simulatedPurchase } : {}),
+      toolCallCount,
+      usedFallbackTemplate: false,
+      rejectedAttempts: 0,
+      groundingMismatches: [],
+    };
+  }
+
+  messages.push({ role: "assistant", content: candidateText });
+  messages.push({
+    role: "user",
+    content: `Your explanation failed number grounding: ${firstCheck.mismatches.join("; ")}. Regenerate using ONLY figures and months present in the tool results.`,
+  });
+
+  try {
+    const retryRouted = await completeWithRouting(
+      {
+        role: "agent",
+        system: AGENT_SYSTEM_PROMPT,
+        messages,
+        tools: [],
+        temperature: 0,
+      },
+      req.routing,
+    );
+    const retryText = retryRouted.response.text?.trim() ?? "";
+    if (retryText) {
+      const secondCheck = verifyExplanationGrounding(
+        retryText,
+        activeSchedule,
+        extraAllowedSen,
+        seenSchedules,
+      );
+      if (secondCheck.ok) {
+        return {
+          explanation: retryText,
+          schedule: activeSchedule,
+          ...(simulatedPurchase ? { simulatedPurchase } : {}),
+          toolCallCount,
+          usedFallbackTemplate: false,
+          rejectedAttempts: 1,
+          groundingMismatches: firstCheck.mismatches,
+        };
+      }
+      return {
+        explanation: buildWhatIfTemplateExplanation(
+          activeSchedule,
+          simulatedPurchase,
+        ),
+        schedule: activeSchedule,
+        ...(simulatedPurchase ? { simulatedPurchase } : {}),
+        toolCallCount,
+        usedFallbackTemplate: true,
+        rejectedAttempts: 2,
+        groundingMismatches: secondCheck.mismatches,
+      };
+    }
+  } catch {
+    // Fall back to deterministic template on provider error.
+  }
+
+  return {
+    explanation: buildWhatIfTemplateExplanation(
+      activeSchedule,
+      simulatedPurchase,
+    ),
+    schedule: activeSchedule,
+    ...(simulatedPurchase ? { simulatedPurchase } : {}),
+    toolCallCount,
+    usedFallbackTemplate: true,
+    rejectedAttempts: 2,
+    groundingMismatches: firstCheck.mismatches,
+  };
+}
+
+/**
+ * Fix-my-red-month orchestrator.
+ * Re-runs every candidate through the deterministic engine, admits at most 3
+ * verified fixes with zero red months, records rejected candidates with reasons,
+ * and checks explanation grounding.
+ */
+export async function runFixRedMonthAgent(
+  req: FixRedMonthRequest,
+): Promise<FixRedMonthResult> {
+  const baselineSchedule = buildSchedule(req.setup, req.plans, req.purchase);
+  const seenSchedules: Schedule[] = [baselineSchedule];
+  const extraAllowedSen: number[] = [req.setup.bufferSen];
+
+  const verifiedFixes: VerifiedFix[] = [];
+  const rejectedCandidates: RejectedCandidate[] = [];
+  const seenLabels = new Set<string>();
+
+  const prompt =
+    req.question?.trim() ||
+    (req.purchase
+      ? `My schedule has a red month with ${req.purchase.name} (${formatSenToRM(req.purchase.amountSen)} ${req.purchase.method} in ${req.purchase.month}). Try options using tools to remove every red month without creating a new one.`
+      : "My 12-month schedule has a red month. Try options using tools to remove every red month without creating a new one.");
+
+  const messages: Message[] = [{ role: "user", content: prompt }];
+  let toolCallCount = 0;
+  let candidateText = "";
+
+  for (let step = 0; step <= MAX_TOOL_CALLS; step += 1) {
+    const toolsForTurn =
+      toolCallCount < MAX_TOOL_CALLS ? FIX_RED_MONTH_TOOLS : [];
+    const routed = await completeWithRouting(
+      {
+        role: "agent",
+        system: AGENT_SYSTEM_PROMPT,
+        messages,
+        tools: toolsForTurn,
+        temperature: 0,
+      },
+      req.routing,
+    );
+
+    const calls = routed.response.toolCalls ?? [];
+    if (calls.length > 0 && toolCallCount < MAX_TOOL_CALLS) {
+      const allowedCalls = calls.slice(0, MAX_TOOL_CALLS - toolCallCount);
+      messages.push({
+        role: "assistant",
+        content: routed.response.text ?? "",
+        toolCalls: allowedCalls,
+      });
+
+      for (const call of allowedCalls) {
+        toolCallCount += 1;
+        const exec = executeAgentTool(
+          call.name,
+          call.arguments,
+          req.setup,
+          req.plans,
+          req.purchase,
+        );
+        extraAllowedSen.push(...exec.extraSen);
+
+        if (exec.rejectedReason && !seenLabels.has(exec.rejectedReason.label)) {
+          seenLabels.add(exec.rejectedReason.label);
+          rejectedCandidates.push(exec.rejectedReason);
+        }
+
+        const candidatesToVerify = [
+          ...(exec.candidate ? [exec.candidate] : []),
+          ...(exec.extraCandidates ?? []),
+        ];
+
+        for (const cand of candidatesToVerify) {
+          if (seenLabels.has(cand.label)) continue;
+          seenLabels.add(cand.label);
+          // Re-run through the deterministic engine independently; ignore model claims.
+          const verifiedSchedule = buildSchedule(
+            req.setup,
+            cand.plans,
+            cand.purchase,
+          );
+          seenSchedules.push(verifiedSchedule);
+
+          const stillHasRed = verifiedSchedule.months.some(
+            (m) => m.status === "red",
+          );
+          if (!stillHasRed) {
+            if (verifiedFixes.length < MAX_FIXES_SHOWN) {
+              verifiedFixes.push({
+                id: `fix-${verifiedFixes.length + 1}`,
+                label: cand.label,
+                ...(cand.purchase ? { purchase: cand.purchase } : {}),
+                plans: cand.plans,
+                schedule: verifiedSchedule,
+              });
+            }
+          } else {
+            rejectedCandidates.push({
+              label: cand.label,
+              reason: describeRejectionReason(baselineSchedule, verifiedSchedule),
+              schedule: verifiedSchedule,
+            });
+          }
+        }
+        if (candidatesToVerify.length === 0 && exec.schedule) {
+          seenSchedules.push(exec.schedule);
+        }
+
+        messages.push({
+          role: "tool",
+          toolCallId: call.id,
+          name: call.name,
+          content: JSON.stringify(exec.output),
+        });
+      }
+      continue;
+    }
+
+    if (calls.length > 0 && toolCallCount >= MAX_TOOL_CALLS) {
+      return {
+        explanation: buildFixTemplateExplanation(
+          verifiedFixes,
+          rejectedCandidates,
+        ),
+        verifiedFixes,
+        rejectedCandidates,
+        toolCallCount,
+        usedFallbackTemplate: true,
+        rejectedAttempts: 0,
+        groundingMismatches: [],
+      };
+    }
+
+    candidateText = routed.response.text?.trim() ?? "";
+    break;
+  }
+
+  const primarySchedule = verifiedFixes[0]?.schedule ?? baselineSchedule;
+
+  const isPlainNoFix = (text: string) =>
+    verifiedFixes.length > 0 || /no\s+(verified\s+)?fix/i.test(text);
+
+  if (!candidateText || !isPlainNoFix(candidateText)) {
+    return {
+      explanation: buildFixTemplateExplanation(
+        verifiedFixes,
+        rejectedCandidates,
+      ),
+      verifiedFixes,
+      rejectedCandidates,
+      toolCallCount,
+      usedFallbackTemplate: true,
+      rejectedAttempts: candidateText ? 1 : 0,
+      groundingMismatches: [],
+    };
+  }
+
+  const firstCheck = verifyExplanationGrounding(
+    candidateText,
+    primarySchedule,
+    extraAllowedSen,
+    seenSchedules,
+  );
+  if (firstCheck.ok) {
+    return {
+      explanation: candidateText,
+      verifiedFixes,
+      rejectedCandidates,
+      toolCallCount,
+      usedFallbackTemplate: false,
+      rejectedAttempts: 0,
+      groundingMismatches: [],
+    };
+  }
+
+  messages.push({ role: "assistant", content: candidateText });
+  messages.push({
+    role: "user",
+    content: `Your explanation failed number grounding: ${firstCheck.mismatches.join("; ")}. Regenerate using ONLY figures and months present in the tool results.`,
+  });
+
+  try {
+    const retryRouted = await completeWithRouting(
+      {
+        role: "agent",
+        system: AGENT_SYSTEM_PROMPT,
+        messages,
+        tools: [],
+        temperature: 0,
+      },
+      req.routing,
+    );
+    const retryText = retryRouted.response.text?.trim() ?? "";
+    if (retryText && isPlainNoFix(retryText)) {
+      const secondCheck = verifyExplanationGrounding(
+        retryText,
+        primarySchedule,
+        extraAllowedSen,
+        seenSchedules,
+      );
+      if (secondCheck.ok) {
+        return {
+          explanation: retryText,
+          verifiedFixes,
+          rejectedCandidates,
+          toolCallCount,
+          usedFallbackTemplate: false,
+          rejectedAttempts: 1,
+          groundingMismatches: firstCheck.mismatches,
+        };
+      }
+      return {
+        explanation: buildFixTemplateExplanation(
+          verifiedFixes,
+          rejectedCandidates,
+        ),
+        verifiedFixes,
+        rejectedCandidates,
+        toolCallCount,
+        usedFallbackTemplate: true,
+        rejectedAttempts: 2,
+        groundingMismatches: secondCheck.mismatches,
+      };
+    }
+  } catch {
+    // Fall back safely on provider error.
+  }
+
+  return {
+    explanation: buildFixTemplateExplanation(
+      verifiedFixes,
+      rejectedCandidates,
+    ),
+    verifiedFixes,
+    rejectedCandidates,
+    toolCallCount,
+    usedFallbackTemplate: true,
+    rejectedAttempts: 2,
+    groundingMismatches: firstCheck.mismatches,
+  };
+}

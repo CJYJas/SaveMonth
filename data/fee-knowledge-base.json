@@ -1,0 +1,13 @@
+{
+  "_note": "Stub. Fill with real, sourced clauses only. Never invent issuer terms.",
+  "entries": [
+    {
+      "issuer": "EXAMPLE ISSUER (fictional)",
+      "source": "fictional example for tests",
+      "clause": "A late payment fee of RM10 applies if payment is received after the due date.",
+      "fee": "late_payment",
+      "amountSen": 1000,
+      "condition": "payment received after due date"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@safemonth/ai",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@safemonth/core": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

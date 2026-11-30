@@ -1,0 +1,18 @@
+{
+  "name": "@safemonth/eval",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval": "tsx src/run.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@safemonth/ai": "workspace:*",
+    "@safemonth/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "tsx": "4.23.15"
+  }
+}

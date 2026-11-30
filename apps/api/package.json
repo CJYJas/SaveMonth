@@ -1,0 +1,20 @@
+{
+  "name": "@safemonth/api",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@clerk/backend": "3.33.1",
+    "@safemonth/ai": "workspace:*",
+    "@upstash/redis": "1.41.1"
+  },
+  "devDependencies": {
+    "@vercel/node": "34.0.0"
+  }
+}

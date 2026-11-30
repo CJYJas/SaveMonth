@@ -1,0 +1,392 @@
+[
+  {
+    "id": "EVAL-01",
+    "imagePath": "screenshots/eval-01.png",
+    "synthetic": true,
+    "condition": "clean",
+    "ocrText": "Sample Plan 01 | RM100.00 x 3 months | due 2027-01-15",
+    "groundTruth": {
+      "name": "Sample Plan 01",
+      "monthlyAmountSen": 10000,
+      "remainingInstalments": 3,
+      "firstDueMonth": "2027-01"
+    }
+  },
+  {
+    "id": "EVAL-02",
+    "imagePath": "screenshots/eval-02.png",
+    "synthetic": true,
+    "condition": "clean",
+    "ocrText": "Sample Plan 02 | RM150.00 x 6 months | due 2027-02-15",
+    "groundTruth": {
+      "name": "Sample Plan 02",
+      "monthlyAmountSen": 15000,
+      "remainingInstalments": 6,
+      "firstDueMonth": "2027-02"
+    }
+  },
+  {
+    "id": "EVAL-03",
+    "imagePath": "screenshots/eval-03.png",
+    "synthetic": true,
+    "condition": "clean",
+    "ocrText": "Sample Plan 03 | RM200.00 x 9 months | due 2027-03-15",
+    "groundTruth": {
+      "name": "Sample Plan 03",
+      "monthlyAmountSen": 20000,
+      "remainingInstalments": 9,
+      "firstDueMonth": "2027-03"
+    }
+  },
+  {
+    "id": "EVAL-04",
+    "imagePath": "screenshots/eval-04.png",
+    "synthetic": true,
+    "condition": "clean",
+    "ocrText": "Sample Plan 04 | RM250.00 x 12 months | due 2027-04-15",
+    "groundTruth": {
+      "name": "Sample Plan 04",
+      "monthlyAmountSen": 25000,
+      "remainingInstalments": 12,
+      "firstDueMonth": "2027-04"
+    }
+  },
+  {
+    "id": "EVAL-05",
+    "imagePath": "screenshots/eval-05.png",
+    "synthetic": true,
+    "condition": "clean",
+    "ocrText": "Sample Plan 05 | RM300.00 x 3 months | due 2027-05-15",
+    "groundTruth": {
+      "name": "Sample Plan 05",
+      "monthlyAmountSen": 30000,
+      "remainingInstalments": 3,
+      "firstDueMonth": "2027-05"
+    }
+  },
+  {
+    "id": "EVAL-06",
+    "imagePath": "screenshots/eval-06.png",
+    "synthetic": true,
+    "condition": "clean",
+    "ocrText": "Sample Plan 06 | RM350.00 x 6 months | due 2027-06-15",
+    "groundTruth": {
+      "name": "Sample Plan 06",
+      "monthlyAmountSen": 35000,
+      "remainingInstalments": 6,
+      "firstDueMonth": "2027-06"
+    }
+  },
+  {
+    "id": "EVAL-07",
+    "imagePath": "screenshots/eval-07.png",
+    "synthetic": true,
+    "condition": "blurry",
+    "ocrText": "Sample Plan 07 | RM100.00 x 9 months | due 2027-07-15",
+    "groundTruth": {
+      "name": "Sample Plan 07",
+      "monthlyAmountSen": 10000,
+      "remainingInstalments": 9,
+      "firstDueMonth": "2027-07"
+    }
+  },
+  {
+    "id": "EVAL-08",
+    "imagePath": "screenshots/eval-08.png",
+    "synthetic": true,
+    "condition": "blurry",
+    "ocrText": "Sample Plan 08 | RM150.00 x 12 months | due 2027-08-15",
+    "groundTruth": {
+      "name": "Sample Plan 08",
+      "monthlyAmountSen": 15000,
+      "remainingInstalments": 12,
+      "firstDueMonth": "2027-08"
+    }
+  },
+  {
+    "id": "EVAL-09",
+    "imagePath": "screenshots/eval-09.png",
+    "synthetic": true,
+    "condition": "blurry",
+    "ocrText": "Sample Plan 09 | RM200.00 x 3 months | due 2027-09-15",
+    "groundTruth": {
+      "name": "Sample Plan 09",
+      "monthlyAmountSen": 20000,
+      "remainingInstalments": 3,
+      "firstDueMonth": "2027-09"
+    }
+  },
+  {
+    "id": "EVAL-10",
+    "imagePath": "screenshots/eval-10.png",
+    "synthetic": true,
+    "condition": "blurry",
+    "ocrText": "Sample Plan 10 | RM250.00 x 6 months | due 2027-10-15",
+    "groundTruth": {
+      "name": "Sample Plan 10",
+      "monthlyAmountSen": 25000,
+      "remainingInstalments": 6,
+      "firstDueMonth": "2027-10"
+    }
+  },
+  {
+    "id": "EVAL-11",
+    "imagePath": "screenshots/eval-11.png",
+    "synthetic": true,
+    "condition": "blurry",
+    "ocrText": "Sample Plan 11 | RM300.00 x 9 months | due 2027-11-15",
+    "groundTruth": {
+      "name": "Sample Plan 11",
+      "monthlyAmountSen": 30000,
+      "remainingInstalments": 9,
+      "firstDueMonth": "2027-11"
+    }
+  },
+  {
+    "id": "EVAL-12",
+    "imagePath": "screenshots/eval-12.png",
+    "synthetic": true,
+    "condition": "blurry",
+    "ocrText": "Sample Plan 12 | RM350.00 x 12 months | due 2026-12-15",
+    "groundTruth": {
+      "name": "Sample Plan 12",
+      "monthlyAmountSen": 35000,
+      "remainingInstalments": 12,
+      "firstDueMonth": "2026-12"
+    }
+  },
+  {
+    "id": "EVAL-13",
+    "imagePath": "screenshots/eval-13.png",
+    "synthetic": true,
+    "condition": "cropped",
+    "ocrText": "Sample Plan 13 | RM100.00 x 3 months | due 2027-01-15",
+    "groundTruth": {
+      "name": "Sample Plan 13",
+      "monthlyAmountSen": 10000,
+      "remainingInstalments": 3,
+      "firstDueMonth": "2027-01"
+    }
+  },
+  {
+    "id": "EVAL-14",
+    "imagePath": "screenshots/eval-14.png",
+    "synthetic": true,
+    "condition": "cropped",
+    "ocrText": "Sample Plan 14 | RM150.00 x 6 months | due 2027-02-15",
+    "groundTruth": {
+      "name": "Sample Plan 14",
+      "monthlyAmountSen": 15000,
+      "remainingInstalments": 6,
+      "firstDueMonth": "2027-02"
+    }
+  },
+  {
+    "id": "EVAL-15",
+    "imagePath": "screenshots/eval-15.png",
+    "synthetic": true,
+    "condition": "cropped",
+    "ocrText": "Sample Plan 15 | RM200.00 x 9 months | due 2027-03-15",
+    "groundTruth": {
+      "name": "Sample Plan 15",
+      "monthlyAmountSen": 20000,
+      "remainingInstalments": 9,
+      "firstDueMonth": "2027-03"
+    }
+  },
+  {
+    "id": "EVAL-16",
+    "imagePath": "screenshots/eval-16.png",
+    "synthetic": true,
+    "condition": "cropped",
+    "ocrText": "Sample Plan 16 | RM250.00 x 12 months | due 2027-04-15",
+    "groundTruth": {
+      "name": "Sample Plan 16",
+      "monthlyAmountSen": 25000,
+      "remainingInstalments": 12,
+      "firstDueMonth": "2027-04"
+    }
+  },
+  {
+    "id": "EVAL-17",
+    "imagePath": "screenshots/eval-17.png",
+    "synthetic": true,
+    "condition": "cropped",
+    "ocrText": "Sample Plan 17 | RM300.00 x 3 months | due 2027-05-15",
+    "groundTruth": {
+      "name": "Sample Plan 17",
+      "monthlyAmountSen": 30000,
+      "remainingInstalments": 3,
+      "firstDueMonth": "2027-05"
+    }
+  },
+  {
+    "id": "EVAL-18",
+    "imagePath": "screenshots/eval-18.png",
+    "synthetic": true,
+    "condition": "cropped",
+    "ocrText": "Sample Plan 18 | RM350.00 x 6 months | due 2027-06-15",
+    "groundTruth": {
+      "name": "Sample Plan 18",
+      "monthlyAmountSen": 35000,
+      "remainingInstalments": 6,
+      "firstDueMonth": "2027-06"
+    }
+  },
+  {
+    "id": "EVAL-19",
+    "imagePath": "screenshots/eval-19.png",
+    "synthetic": true,
+    "condition": "Malay",
+    "ocrText": "Pelan Ansuran 19: RM100/bulan x 9 baki, mula 15 Jul 2027",
+    "groundTruth": {
+      "name": "Pelan Ansuran 19",
+      "monthlyAmountSen": 10000,
+      "remainingInstalments": 9,
+      "firstDueMonth": "2027-07"
+    }
+  },
+  {
+    "id": "EVAL-20",
+    "imagePath": "screenshots/eval-20.png",
+    "synthetic": true,
+    "condition": "Malay",
+    "ocrText": "Pelan Ansuran 20: RM150/bulan x 12 baki, mula 15 Ogos 2027",
+    "groundTruth": {
+      "name": "Pelan Ansuran 20",
+      "monthlyAmountSen": 15000,
+      "remainingInstalments": 12,
+      "firstDueMonth": "2027-08"
+    }
+  },
+  {
+    "id": "EVAL-21",
+    "imagePath": "screenshots/eval-21.png",
+    "synthetic": true,
+    "condition": "Malay",
+    "ocrText": "Pelan Ansuran 21: RM200/bulan x 3 baki, mula 15 Sep 2027",
+    "groundTruth": {
+      "name": "Pelan Ansuran 21",
+      "monthlyAmountSen": 20000,
+      "remainingInstalments": 3,
+      "firstDueMonth": "2027-09"
+    }
+  },
+  {
+    "id": "EVAL-22",
+    "imagePath": "screenshots/eval-22.png",
+    "synthetic": true,
+    "condition": "Malay",
+    "ocrText": "Pelan Ansuran 22: RM250/bulan x 6 baki, mula 15 Okt 2027",
+    "groundTruth": {
+      "name": "Pelan Ansuran 22",
+      "monthlyAmountSen": 25000,
+      "remainingInstalments": 6,
+      "firstDueMonth": "2027-10"
+    }
+  },
+  {
+    "id": "EVAL-23",
+    "imagePath": "screenshots/eval-23.png",
+    "synthetic": true,
+    "condition": "Malay",
+    "ocrText": "Pelan Ansuran 23: RM300/bulan x 9 baki, mula 15 Nov 2027",
+    "groundTruth": {
+      "name": "Pelan Ansuran 23",
+      "monthlyAmountSen": 30000,
+      "remainingInstalments": 9,
+      "firstDueMonth": "2027-11"
+    }
+  },
+  {
+    "id": "EVAL-24",
+    "imagePath": "screenshots/eval-24.png",
+    "synthetic": true,
+    "condition": "Malay",
+    "ocrText": "Pelan Ansuran 24: RM350/bulan x 12 baki, mula 15 Dis 2026",
+    "groundTruth": {
+      "name": "Pelan Ansuran 24",
+      "monthlyAmountSen": 35000,
+      "remainingInstalments": 12,
+      "firstDueMonth": "2026-12"
+    }
+  },
+  {
+    "id": "EVAL-25",
+    "imagePath": "screenshots/eval-25.png",
+    "synthetic": true,
+    "condition": "mixed",
+    "ocrText": "Pelan Phone 25 RM 100.00 x 3 bulan from 15 Jan 2027",
+    "groundTruth": {
+      "name": "Pelan Phone 25",
+      "monthlyAmountSen": 10000,
+      "remainingInstalments": 3,
+      "firstDueMonth": "2027-01"
+    }
+  },
+  {
+    "id": "EVAL-26",
+    "imagePath": "screenshots/eval-26.png",
+    "synthetic": true,
+    "condition": "mixed",
+    "ocrText": "Pelan Phone 26 RM 150.00 x 6 bulan from 15 Feb 2027",
+    "groundTruth": {
+      "name": "Pelan Phone 26",
+      "monthlyAmountSen": 15000,
+      "remainingInstalments": 6,
+      "firstDueMonth": "2027-02"
+    }
+  },
+  {
+    "id": "EVAL-27",
+    "imagePath": "screenshots/eval-27.png",
+    "synthetic": true,
+    "condition": "mixed",
+    "ocrText": "Pelan Phone 27 RM 200.00 x 9 bulan from 15 Mac 2027",
+    "groundTruth": {
+      "name": "Pelan Phone 27",
+      "monthlyAmountSen": 20000,
+      "remainingInstalments": 9,
+      "firstDueMonth": "2027-03"
+    }
+  },
+  {
+    "id": "EVAL-28",
+    "imagePath": "screenshots/eval-28.png",
+    "synthetic": true,
+    "condition": "mixed",
+    "ocrText": "Pelan Phone 28 RM 250.00 x 12 bulan from 15 Apr 2027",
+    "groundTruth": {
+      "name": "Pelan Phone 28",
+      "monthlyAmountSen": 25000,
+      "remainingInstalments": 12,
+      "firstDueMonth": "2027-04"
+    }
+  },
+  {
+    "id": "EVAL-29",
+    "imagePath": "screenshots/eval-29.png",
+    "synthetic": true,
+    "condition": "mixed",
+    "ocrText": "Pelan Phone 29 RM 300.00 x 3 bulan from 15 Mei 2027",
+    "groundTruth": {
+      "name": "Pelan Phone 29",
+      "monthlyAmountSen": 30000,
+      "remainingInstalments": 3,
+      "firstDueMonth": "2027-05"
+    }
+  },
+  {
+    "id": "EVAL-30",
+    "imagePath": "screenshots/eval-30.png",
+    "synthetic": true,
+    "condition": "mixed",
+    "ocrText": "Pelan Phone 30 RM 350.00 x 6 bulan from 15 Jun 2027",
+    "groundTruth": {
+      "name": "Pelan Phone 30",
+      "monthlyAmountSen": 35000,
+      "remainingInstalments": 6,
+      "firstDueMonth": "2027-06"
+    }
+  }
+]

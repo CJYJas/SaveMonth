@@ -1,0 +1,18 @@
+{
+  "_note": "Synthetic data. Fixture F from docs/ENGINE_SPEC.md. Amounts are integer sen.",
+  "setup": { "incomeSen": 400000, "fixedCostsSen": 250000, "bufferSen": 30000, "startMonth": "2026-12" },
+  "plans": [
+    { "id": "A", "name": "Sample phone plan", "monthlyAmountSen": 60000, "remainingInstalments": 4, "firstDueMonth": "2026-12" },
+    { "id": "B", "name": "Sample appliance plan", "monthlyAmountSen": 70000, "remainingInstalments": 2, "firstDueMonth": "2027-01" }
+  ],
+  "demoPurchase": { "name": "Laptop", "amountSen": 300000, "month": "2027-03", "method": "cash" },
+  "expectedNetSen": {
+    "baseline": {
+      "2026-12": 90000, "2027-01": 20000, "2027-02": 20000, "2027-03": 90000,
+      "2027-04": 150000, "2027-05": 150000, "2027-06": 150000, "2027-07": 150000,
+      "2027-08": 150000, "2027-09": 150000, "2027-10": 150000, "2027-11": 150000
+    },
+    "withDemoPurchase": { "2027-03": -210000 }
+  },
+  "expectedFix": { "method": "instalment", "n": 6, "month": "2027-03", "monthlyPartSen": 50000 }
+}
