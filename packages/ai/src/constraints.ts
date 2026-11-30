@@ -11,7 +11,13 @@ import {
   CONSTRAINTS_JSON_SCHEMA,
   CONSTRAINTS_SYSTEM_PROMPT,
 } from "./prompts/constraints";
-import { completeWithRouting, type RoleRouting } from "./provider";
+import {
+  completeWithCascade,
+  type CompletionProvenance,
+  hasNextCascadeTier,
+  mergeProvenance,
+  type RoleRouting,
+} from "./provider";
 
 const RawConstraintItemSchema = z.object({
   type: z.enum([
@@ -35,11 +41,13 @@ export interface ParseConstraintsRequest {
   text: string;
   setup: Setup;
   routing: RoleRouting;
+  allowFallback?: boolean;
 }
 
 export interface ParseConstraintsResult {
   constraints: Constraint[];
   notUnderstood: string[];
+  provenance?: CompletionProvenance;
 }
 
 const BARE_MONTH_MAP: Readonly<Record<string, number>> = {
@@ -103,10 +111,24 @@ function resolveWindowMonth(
   return windowMonths.find((wm) => wm.endsWith(suffix)) ?? null;
 }
 
+function tryParseRawConstraints(
+  text: string | undefined,
+): z.infer<typeof RawConstraintsOutputSchema> | null {
+  if (!text) return null;
+  try {
+    const json: unknown = JSON.parse(stripJsonFences(text));
+    const checked = RawConstraintsOutputSchema.safeParse(json);
+    return checked.success ? checked.data : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Parse natural-language constraints via the `constraints` role and verify every
  * monetary amount and month against `@safemonth/core` normalisers and the 12-month window.
  * Ununderstood or ambiguous phrases are always returned in `notUnderstood`.
+ * On double Zod/JSON parse failure, escalates per cascade policy.
  */
 export async function parseConstraints(
   req: ParseConstraintsRequest,
@@ -116,7 +138,10 @@ export async function parseConstraints(
     return { constraints: [], notUnderstood: [] };
   }
 
-  const routed = await completeWithRouting(
+  const allowFallback = req.allowFallback ?? false;
+  let provenance: CompletionProvenance | undefined;
+
+  const first = await completeWithCascade(
     {
       role: "constraints",
       system: CONSTRAINTS_SYSTEM_PROMPT,
@@ -125,22 +150,81 @@ export async function parseConstraints(
       temperature: 0,
     },
     req.routing,
+    { allowFallback },
   );
+  provenance = mergeProvenance(provenance, first.provenance);
 
-  if (!routed.response.text) {
-    return { constraints: [], notUnderstood: [trimmedInput] };
+  let rawParsed = tryParseRawConstraints(first.response.text);
+  let lastTier: "primary" | "escalation" | "fallback" = first.provenance.fellBack
+    ? "fallback"
+    : first.provenance.escalated
+      ? "escalation"
+      : "primary";
+
+  if (!rawParsed) {
+    const repairMessages = [
+      { role: "user" as const, content: trimmedInput },
+      { role: "assistant" as const, content: first.response.text ?? "" },
+      {
+        role: "user" as const,
+        content:
+          "Your output was not valid JSON matching the schema. Return ONLY valid JSON with { constraints, unparsed }.",
+      },
+    ];
+    const nextTier = hasNextCascadeTier(
+      "constraints",
+      req.routing,
+      lastTier,
+      allowFallback,
+    );
+    if (lastTier === "primary" && nextTier) {
+      // Objective signal: retry parse once on primary before escalating on double Zod failure.
+      try {
+        const secondPrimary = await completeWithCascade(
+          {
+            role: "constraints",
+            system: CONSTRAINTS_SYSTEM_PROMPT,
+            messages: repairMessages,
+            jsonSchema: CONSTRAINTS_JSON_SCHEMA,
+            temperature: 0,
+          },
+          req.routing,
+          { allowFallback, startTier: "primary" },
+        );
+        provenance = mergeProvenance(provenance, secondPrimary.provenance);
+        rawParsed = tryParseRawConstraints(secondPrimary.response.text);
+      } catch {
+        // Proceed to next tier below on provider error.
+      }
+
+      if (!rawParsed) {
+        try {
+          const escalated = await completeWithCascade(
+            {
+              role: "constraints",
+              system: CONSTRAINTS_SYSTEM_PROMPT,
+              messages: [{ role: "user", content: trimmedInput }],
+              jsonSchema: CONSTRAINTS_JSON_SCHEMA,
+              temperature: 0,
+            },
+            req.routing,
+            { allowFallback, startTier: nextTier },
+          );
+          provenance = mergeProvenance(provenance, escalated.provenance);
+          rawParsed = tryParseRawConstraints(escalated.response.text);
+        } catch {
+          // Fall back cleanly to unparsed list.
+        }
+      }
+    }
   }
 
-  let rawParsed: z.infer<typeof RawConstraintsOutputSchema>;
-  try {
-    const json: unknown = JSON.parse(stripJsonFences(routed.response.text));
-    const checked = RawConstraintsOutputSchema.safeParse(json);
-    if (!checked.success) {
-      return { constraints: [], notUnderstood: [trimmedInput] };
-    }
-    rawParsed = checked.data;
-  } catch {
-    return { constraints: [], notUnderstood: [trimmedInput] };
+  if (!rawParsed) {
+    return {
+      constraints: [],
+      notUnderstood: [trimmedInput],
+      ...(provenance ? { provenance } : {}),
+    };
   }
 
   const windowMonths = buildWindowMonths(req.setup.startMonth, 12);
@@ -201,5 +285,6 @@ export async function parseConstraints(
   return {
     constraints,
     notUnderstood: [...notUnderstood],
+    ...(provenance ? { provenance } : {}),
   };
 }

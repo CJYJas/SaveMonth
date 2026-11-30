@@ -2,22 +2,50 @@
 
 Every model call goes through `packages/ai/provider.ts`. Model output is untrusted: Zod parse → verifiers → use. Roles share one proxy endpoint with different prompts and schemas.
 
-## Provider interface
+## Provider interface & cascade
 ```ts
+type Role = "reader" | "agent" | "constraints" | "fees" | "drafter" | "transcribe";
+
+interface CompletionProvenance {
+  role: Role;
+  provider: string;            // "ilmu" | "openrouter" | "mock"
+  model: string;
+  escalated: boolean;
+  fellBack: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  reasoningTokens?: number;    // optional if provider reports reasoning usage
+}
+
 interface Provider {
   name: string;
   capabilities: { image: boolean; jsonMode: boolean; toolCalling: boolean; temperature: boolean };
   complete(req: {
-    role: "reader" | "agent" | "constraints" | "fees" | "drafter";
+    role: Role;
     system: string;
     messages: Message[];          // text and/or image parts
     tools?: ToolDef[];
     jsonSchema?: object;          // for structured output
     temperature?: number;
-  }): Promise<{ text?: string; toolCalls?: ToolCall[] }>;
+  }): Promise<{
+    text?: string;
+    toolCalls?: ToolCall[];
+    usage?: { inputTokens: number; outputTokens: number; reasoningTokens?: number };
+  }>;
 }
 ```
-Routing is config: each role names a provider. If ILMU lacks a capability, route only that role to the fallback.
+All model names, default-`false` per-model capability flags, and the dated `"estimated"` price table live exclusively in `packages/ai/src/models.config.ts`:
+- `reader`: `ilmu-vision-v1.3` (no escalation, fallback disabled -> manual form)
+- `agent`: `ilmu-glm-5.3-flash` -> escalation `ilmu-glm-5.3` -> optional OpenRouter fallback
+- `constraints`: `ilmu-mini-v3.3` -> escalation `ilmu-glm-5.3-flash` -> optional OpenRouter fallback
+- `fees`: `ilmu-glm-5.3` (no escalation, optional OpenRouter fallback)
+- `drafter`: `ilmu-glm-5.3-flash` -> escalation `ilmu-glm-5.3` -> optional OpenRouter fallback
+- `transcribe`: `ilmu-asr-v4.2` (no escalation, fallback disabled -> typed input)
+
+Unverified capability flags default to `false` and fail with `"capability not verified"` (never silently skipped).
+Cascade order: retry same model once -> escalation model (if configured) -> OpenRouter fallback (only when `ALLOW_FALLBACK=true` AND role allows fallback) -> manual/template fallback.
+Escalate/fall back only on objective signals: HTTP/timeout error, output fails Zod parse twice, number-grounding fails twice, fee quote/figure check fails, or fix-agent finds 0 verified fixes when `solvePurchase` proves a feasible fix exists.
+All proxy/AI responses return metadata-only `provenance` (never content); badges render only server-returned provenance.
 
 ## Day-one capability check (26–30 Nov)
 Record results in DECISIONS.md. Each item gates a feature:
@@ -54,7 +82,9 @@ Record results in DECISIONS.md. Each item gates a feature:
 - **Always:** the user must confirm every plan. No auto-accept, even at confidence 1.0. The confirm card shows extracted values beside the original, highlights flagged fields, and cannot be dismissed with one tap while flagged fields exist.
 
 ## Role 2: Agent (what-if and fix my red month)
-ReAct-style tool loop run by the **browser orchestrator**. Limits: max 8 tool calls per run, max 3 fixes shown.
+ReAct-style tool loop run by the **browser orchestrator**. Limits: max 8 tool calls per run, max ~12 total model calls (including retries/escalations) and a wall-clock timeout per run, max 3 fixes shown.
+**Protocol:** Each turn the model returns ONE JSON action parsed with Zod (`{"action":"call_tool","tool":"...","args":{...}}` or `{"action":"final","explanation":"..."}`), with native `tools` allowed only as an optimisation behind the same interface once verified by `probe:ilmu`. On parse failure, re-ask once with the Zod error; on double failure, escalate/fallback per cascade policy. The system prompt and tool definitions sit at the start of every request as a static prefix, with changing history appended last for prompt caching.
+On `"fix my red month"`, if the primary model finishes with 0 verified fixes for a purchase, the orchestrator runs `core/solver.ts` (`solvePurchase`): if no feasible option exists, report that honestly without escalating; escalate only if `solvePurchase` finds an option the model missed.
 
 **Tools (all executed locally by `core`):**
 | Tool | Arguments | Returns |

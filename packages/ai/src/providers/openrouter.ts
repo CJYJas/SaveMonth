@@ -74,6 +74,8 @@ export function createOpenRouterProvider(config: OpenRouterConfig): Provider {
 
   return {
     name: `openrouter:${config.model}`,
+    providerId: "openrouter",
+    model: config.model,
     capabilities,
     async complete(req: CompletionRequest): Promise<CompletionResponse> {
       if (!config.apiKey || !config.model) {
@@ -143,6 +145,13 @@ export function createOpenRouterProvider(config: OpenRouterConfig): Provider {
             }>;
           };
         }>;
+        usage?: {
+          prompt_tokens?: number;
+          completion_tokens?: number;
+          completion_tokens_details?: {
+            reasoning_tokens?: number;
+          };
+        };
       };
 
       const msg = json.choices?.[0]?.message;
@@ -162,6 +171,15 @@ export function createOpenRouterProvider(config: OpenRouterConfig): Provider {
       }
       if (toolCalls && toolCalls.length > 0) {
         out.toolCalls = toolCalls;
+      }
+      if (json.usage) {
+        const reasoningTokens =
+          json.usage.completion_tokens_details?.reasoning_tokens;
+        out.usage = {
+          inputTokens: json.usage.prompt_tokens ?? 0,
+          outputTokens: json.usage.completion_tokens ?? 0,
+          ...(typeof reasoningTokens === "number" ? { reasoningTokens } : {}),
+        };
       }
       return out;
     },

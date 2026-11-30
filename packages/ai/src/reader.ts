@@ -8,7 +8,9 @@ import {
 } from "@safemonth/core";
 import { READER_JSON_SCHEMA, READER_SYSTEM_PROMPT } from "./prompts/reader";
 import {
-  completeWithRouting,
+  completeWithCascade,
+  type CompletionProvenance,
+  mergeProvenance,
   type MessagePart,
   type RoleRouting,
 } from "./provider";
@@ -105,11 +107,17 @@ export interface ReaderSession {
   userResolvedFields: Set<ReaderFieldKey>;
   questionsAsked: number;
   askedVoiQuestion: boolean;
+  provenance?: CompletionProvenance;
 }
 
 export type ExtractPlanResult =
-  | { status: "confirm"; draft: PlanDraft }
-  | { status: "question"; question: ReaderQuestion; session: ReaderSession }
+  | { status: "confirm"; draft: PlanDraft; provenance?: CompletionProvenance }
+  | {
+      status: "question";
+      question: ReaderQuestion;
+      session: ReaderSession;
+      provenance?: CompletionProvenance;
+    }
   | {
       status: "manual_form";
       reason:
@@ -118,6 +126,7 @@ export type ExtractPlanResult =
         | "too_many_missing_fields"
         | "arithmetic_failed_twice"
         | "too_many_questions";
+      provenance?: CompletionProvenance;
     };
 
 export interface ExtractPlanRequest {
@@ -570,10 +579,11 @@ export async function extractPlan(
   const validSamples: RawPlan[] = [];
   let anyProviderSucceeded = false;
   let uncalibrated = false;
+  let provenance: CompletionProvenance | undefined;
 
   for (let i = 0; i < SAMPLE_COUNT; i += 1) {
     try {
-      const routed = await completeWithRouting(
+      const routed = await completeWithCascade(
         {
           role: "reader",
           system: READER_SYSTEM_PROMPT,
@@ -582,7 +592,9 @@ export async function extractPlan(
           temperature: req.temperature ?? DEFAULT_READER_TEMPERATURE,
         },
         req.routing,
+        { allowFallback: false },
       );
+      provenance = mergeProvenance(provenance, routed.provenance);
       anyProviderSucceeded = true;
       if (!routed.provider.capabilities.temperature) {
         uncalibrated = true;
@@ -602,10 +614,18 @@ export async function extractPlan(
   }
 
   if (!anyProviderSucceeded) {
-    return { status: "manual_form", reason: "provider_failed" };
+    return {
+      status: "manual_form",
+      reason: "provider_failed",
+      ...(provenance ? { provenance } : {}),
+    };
   }
   if (validSamples.length === 0) {
-    return { status: "manual_form", reason: "parse_failed" };
+    return {
+      status: "manual_form",
+      reason: "parse_failed",
+      ...(provenance ? { provenance } : {}),
+    };
   }
 
   const aggregated: Record<ReaderFieldKey, AggregatedField> = {
@@ -658,7 +678,11 @@ export async function extractPlan(
   }).length;
 
   if (missingRequiredCount > MAX_QUESTIONS_PER_PLAN) {
-    return { status: "manual_form", reason: "too_many_missing_fields" };
+    return {
+      status: "manual_form",
+      reason: "too_many_missing_fields",
+      ...(provenance ? { provenance } : {}),
+    };
   }
 
   const confidence = {} as Record<ReaderFieldKey, FieldConfidence>;
@@ -700,11 +724,16 @@ export async function extractPlan(
     userResolvedFields: new Set(),
     questionsAsked: 0,
     askedVoiQuestion: false,
+    ...(provenance ? { provenance } : {}),
   };
 
   const nextField = selectNextQuestion(session);
   if (!nextField) {
-    return { status: "confirm", draft: initialDraft };
+    return {
+      status: "confirm",
+      draft: initialDraft,
+      ...(provenance ? { provenance } : {}),
+    };
   }
 
   const isMissingRequired =
@@ -724,6 +753,7 @@ export async function extractPlan(
     status: "question",
     question: buildQuestion(nextField, candidatesByField[nextField] ?? []),
     session: nextSession,
+    ...(provenance ? { provenance } : {}),
   };
 }
 
@@ -744,7 +774,11 @@ export function answerReaderQuestion(
     session.draft.flaggedFields.find((f) => !session.userResolvedFields.has(f));
 
   if (!activeField) {
-    return { status: "confirm", draft: session.draft };
+    return {
+      status: "confirm",
+      draft: session.draft,
+      ...(session.provenance ? { provenance: session.provenance } : {}),
+    };
   }
 
   const nextValues: PlanDraftValues = { ...session.draft.values };
@@ -839,11 +873,19 @@ export function answerReaderQuestion(
 
   if (nextDraft.arithmeticErrors.length > 0) {
     if (updatedSession.questionsAsked >= MAX_QUESTIONS_PER_PLAN) {
-      return { status: "manual_form", reason: "arithmetic_failed_twice" };
+      return {
+        status: "manual_form",
+        reason: "arithmetic_failed_twice",
+        ...(session.provenance ? { provenance: session.provenance } : {}),
+      };
     }
     const followUpField = selectNextQuestion(updatedSession);
     if (!followUpField) {
-      return { status: "manual_form", reason: "arithmetic_failed_twice" };
+      return {
+        status: "manual_form",
+        reason: "arithmetic_failed_twice",
+        ...(session.provenance ? { provenance: session.provenance } : {}),
+      };
     }
     return {
       status: "question",
@@ -855,13 +897,18 @@ export function answerReaderQuestion(
         ...updatedSession,
         questionsAsked: updatedSession.questionsAsked + 1,
       },
+      ...(session.provenance ? { provenance: session.provenance } : {}),
     };
   }
 
   const nextField = selectNextQuestion(updatedSession);
   if (nextField) {
     if (updatedSession.questionsAsked >= MAX_QUESTIONS_PER_PLAN) {
-      return { status: "manual_form", reason: "too_many_questions" };
+      return {
+        status: "manual_form",
+        reason: "too_many_questions",
+        ...(session.provenance ? { provenance: session.provenance } : {}),
+      };
     }
     const isMissingRequired =
       (nextField === "name" && nextValues.name === null) ||
@@ -881,8 +928,13 @@ export function answerReaderQuestion(
         questionsAsked: updatedSession.questionsAsked + 1,
         askedVoiQuestion: updatedSession.askedVoiQuestion || !isMissingRequired,
       },
+      ...(session.provenance ? { provenance: session.provenance } : {}),
     };
   }
 
-  return { status: "confirm", draft: nextDraft };
+  return {
+    status: "confirm",
+    draft: nextDraft,
+    ...(session.provenance ? { provenance: session.provenance } : {}),
+  };
 }

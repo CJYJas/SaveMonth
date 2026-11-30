@@ -1,8 +1,17 @@
 export {
+  completeWithCascade,
   completeWithRouting,
+  getMissingCapability,
+  hasNextCascadeTier,
   hasRequiredCapabilities,
+  isFallbackPermitted,
+  mergeProvenance,
+  type CascadeOptions,
+  type CascadeTier,
+  type CompletionProvenance,
   type CompletionRequest,
   type CompletionResponse,
+  type CompletionRole,
   type Message,
   type MessagePart,
   type Provider,
@@ -11,9 +20,22 @@ export {
   type RoleRoute,
   type RoleRouting,
   type RoutedCompletionResult,
+  type TokenUsage,
   type ToolCall,
   type ToolDef,
 } from "./provider";
+
+export {
+  ESTIMATED_PRICE_TABLE_DATE,
+  getModelPricing,
+  MODEL_CAPABILITIES,
+  MODEL_PRICING,
+  ROLE_MODEL_CONFIG,
+  type EstimatedModelPricing,
+  type ModelCapabilities,
+  type ModelRole,
+  type RoleModelSpec,
+} from "./models.config";
 
 export {
   createMockProvider,

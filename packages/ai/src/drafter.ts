@@ -6,7 +6,14 @@ import {
   type Setup,
 } from "@safemonth/core";
 import { DRAFTER_SYSTEM_PROMPT } from "./prompts/drafter";
-import { completeWithRouting, type Message, type RoleRouting } from "./provider";
+import {
+  completeWithCascade,
+  type CompletionProvenance,
+  hasNextCascadeTier,
+  mergeProvenance,
+  type Message,
+  type RoleRouting,
+} from "./provider";
 import {
   formatSenToRM,
   verifyExplanationGrounding,
@@ -19,6 +26,7 @@ export interface DraftHardshipRequest {
   issuer?: string;
   context?: string;
   routing: RoleRouting;
+  allowFallback?: boolean;
 }
 
 export interface DraftHardshipResult {
@@ -26,6 +34,7 @@ export interface DraftHardshipResult {
   usedFallbackTemplate: boolean;
   rejectedAttempts: number;
   groundingMismatches: string[];
+  provenance?: CompletionProvenance;
 }
 
 export function buildHardshipTemplate(
@@ -101,9 +110,11 @@ export async function draftHardshipLetter(
     req.context ? ` Additional user note: ${req.context}` : ""
   }`;
 
+  const allowFallback = req.allowFallback ?? false;
   const messages: Message[] = [{ role: "user", content: userMsg }];
+  let provenance: CompletionProvenance | undefined;
 
-  const first = await completeWithRouting(
+  const first = await completeWithCascade(
     {
       role: "drafter",
       system: DRAFTER_SYSTEM_PROMPT,
@@ -111,7 +122,9 @@ export async function draftHardshipLetter(
       temperature: 0.3,
     },
     req.routing,
+    { allowFallback },
   );
+  provenance = mergeProvenance(provenance, first.provenance);
   const firstText = first.response.text?.trim() ?? "";
 
   if (firstText) {
@@ -126,6 +139,7 @@ export async function draftHardshipLetter(
         usedFallbackTemplate: false,
         rejectedAttempts: 0,
         groundingMismatches: [],
+        provenance,
       };
     }
 
@@ -135,8 +149,16 @@ export async function draftHardshipLetter(
       content: `Your draft contained ungrounded figures or months: ${check1.mismatches.join("; ")}. Rewrite using ONLY the verified schedule RM amounts and months provided.`,
     });
 
+    let lastMismatches = check1.mismatches;
+    let currentTier: "primary" | "escalation" | "fallback" = first.provenance
+      .fellBack
+      ? "fallback"
+      : first.provenance.escalated
+        ? "escalation"
+        : "primary";
+
     try {
-      const second = await completeWithRouting(
+      const second = await completeWithCascade(
         {
           role: "drafter",
           system: DRAFTER_SYSTEM_PROMPT,
@@ -144,7 +166,9 @@ export async function draftHardshipLetter(
           temperature: 0,
         },
         req.routing,
+        { allowFallback, startTier: currentTier },
       );
+      provenance = mergeProvenance(provenance, second.provenance);
       const secondText = second.response.text?.trim() ?? "";
       if (secondText) {
         const check2 = verifyExplanationGrounding(
@@ -158,24 +182,71 @@ export async function draftHardshipLetter(
             usedFallbackTemplate: false,
             rejectedAttempts: 1,
             groundingMismatches: check1.mismatches,
+            provenance,
           };
         }
-        return {
-          draftText: buildHardshipTemplate(schedule, req.plans, req.issuer),
-          usedFallbackTemplate: true,
-          rejectedAttempts: 2,
-          groundingMismatches: check2.mismatches,
-        };
+        lastMismatches = check2.mismatches;
       }
     } catch {
-      // Fall back to deterministic template on provider failure.
+      // Try next tier below if available.
+    }
+
+    // Objective signal: grounding check failed twice -> escalate/fallback if configured.
+    let nextTier = hasNextCascadeTier(
+      "drafter",
+      req.routing,
+      currentTier,
+      allowFallback,
+    );
+    while (nextTier) {
+      try {
+        const esc = await completeWithCascade(
+          {
+            role: "drafter",
+            system: DRAFTER_SYSTEM_PROMPT,
+            messages: [{ role: "user", content: userMsg }],
+            temperature: 0,
+          },
+          req.routing,
+          { allowFallback, startTier: nextTier },
+        );
+        provenance = mergeProvenance(provenance, esc.provenance);
+        const escText = esc.response.text?.trim() ?? "";
+        if (escText) {
+          const checkEsc = verifyExplanationGrounding(
+            escText,
+            schedule,
+            extraAllowedSen,
+          );
+          if (checkEsc.ok) {
+            return {
+              draftText: escText,
+              usedFallbackTemplate: false,
+              rejectedAttempts: 2,
+              groundingMismatches: lastMismatches,
+              provenance,
+            };
+          }
+          lastMismatches = checkEsc.mismatches;
+        }
+      } catch {
+        // Advance to fallback if available.
+      }
+      currentTier = nextTier;
+      nextTier = hasNextCascadeTier(
+        "drafter",
+        req.routing,
+        currentTier,
+        allowFallback,
+      );
     }
 
     return {
       draftText: buildHardshipTemplate(schedule, req.plans, req.issuer),
       usedFallbackTemplate: true,
       rejectedAttempts: 2,
-      groundingMismatches: check1.mismatches,
+      groundingMismatches: lastMismatches,
+      ...(provenance ? { provenance } : {}),
     };
   }
 
@@ -184,5 +255,6 @@ export async function draftHardshipLetter(
     usedFallbackTemplate: true,
     rejectedAttempts: 1,
     groundingMismatches: ["Empty draft output"],
+    ...(provenance ? { provenance } : {}),
   };
 }

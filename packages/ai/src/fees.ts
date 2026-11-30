@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { normaliseMoney } from "@safemonth/core";
 import { FEES_JSON_SCHEMA, FEES_SYSTEM_PROMPT } from "./prompts/fees";
-import { completeWithRouting, type RoleRouting } from "./provider";
+import {
+  completeWithCascade,
+  type CompletionProvenance,
+  hasNextCascadeTier,
+  mergeProvenance,
+  type RoleRouting,
+} from "./provider";
 
 export interface FeeKnowledgeEntry {
   issuer: string;
@@ -44,12 +50,14 @@ export interface RejectedFee {
 export interface FeeAnalysisResult {
   verifiedFees: VerifiedFee[];
   rejectedFees: RejectedFee[];
+  provenance?: CompletionProvenance;
 }
 
 export interface AnalyzeFeesRequest {
   termsText: string;
   routing: RoleRouting;
   knowledgeBase?: readonly FeeKnowledgeEntry[];
+  allowFallback?: boolean;
 }
 
 function normaliseWhitespace(text: string): string {
@@ -175,8 +183,22 @@ export function verifyFeeItems(
   return { verifiedFees, rejectedFees };
 }
 
+function tryParseRawFees(
+  text: string | undefined,
+): z.infer<typeof RawFeesOutputSchema> | null {
+  if (!text) return null;
+  try {
+    const json: unknown = JSON.parse(stripJsonFences(text));
+    const parsed = RawFeesOutputSchema.safeParse(json);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Run Role 4 Fee Analyst and verify every extracted clause against `termsText`.
+ * Triggers cascade when Zod parse fails twice or extracted items fail quote/figure checks.
  */
 export async function analyzeFees(
   req: AnalyzeFeesRequest,
@@ -186,7 +208,10 @@ export async function analyzeFees(
     return { verifiedFees: [], rejectedFees: [] };
   }
 
-  const routed = await completeWithRouting(
+  const allowFallback = req.allowFallback ?? false;
+  let provenance: CompletionProvenance | undefined;
+
+  const first = await completeWithCascade(
     {
       role: "fees",
       system: FEES_SYSTEM_PROMPT,
@@ -195,20 +220,94 @@ export async function analyzeFees(
       temperature: 0,
     },
     req.routing,
+    { allowFallback },
+  );
+  provenance = mergeProvenance(provenance, first.provenance);
+
+  const evaluateText = (text: string | undefined): FeeAnalysisResult | null => {
+    const parsed = tryParseRawFees(text);
+    if (!parsed) return null;
+    return verifyFeeItems(trimmed, parsed.fees, req.knowledgeBase);
+  };
+
+  let evaluated = evaluateText(first.response.text);
+  const currentTier: "primary" | "escalation" | "fallback" = first.provenance
+    .fellBack
+    ? "fallback"
+    : first.provenance.escalated
+      ? "escalation"
+      : "primary";
+
+  const needsRepairOrEscalate =
+    !evaluated ||
+    (evaluated.verifiedFees.length === 0 && evaluated.rejectedFees.length > 0);
+  const nextTier = hasNextCascadeTier(
+    "fees",
+    req.routing,
+    currentTier,
+    allowFallback,
   );
 
-  if (!routed.response.text) {
-    return { verifiedFees: [], rejectedFees: [] };
+  if (needsRepairOrEscalate && nextTier) {
+    if (!evaluated) {
+      // Double Zod failure check on current tier before moving to next tier.
+      try {
+        const second = await completeWithCascade(
+          {
+            role: "fees",
+            system: FEES_SYSTEM_PROMPT,
+            messages: [
+              { role: "user", content: trimmed },
+              { role: "assistant", content: first.response.text ?? "" },
+              {
+                role: "user",
+                content:
+                  "Return ONLY valid JSON matching { fees: [{ name, amountSen?, percent?, condition, quote }] }.",
+              },
+            ],
+            jsonSchema: FEES_JSON_SCHEMA,
+            temperature: 0,
+          },
+          req.routing,
+          { allowFallback, startTier: currentTier },
+        );
+        provenance = mergeProvenance(provenance, second.provenance);
+        evaluated = evaluateText(second.response.text);
+      } catch {
+        // Proceed to nextTier below.
+      }
+    }
+
+    const stillFailed =
+      !evaluated ||
+      (evaluated.verifiedFees.length === 0 && evaluated.rejectedFees.length > 0);
+    if (stillFailed) {
+      try {
+        const escalated = await completeWithCascade(
+          {
+            role: "fees",
+            system: FEES_SYSTEM_PROMPT,
+            messages: [{ role: "user", content: trimmed }],
+            jsonSchema: FEES_JSON_SCHEMA,
+            temperature: 0,
+          },
+          req.routing,
+          { allowFallback, startTier: nextTier },
+        );
+        provenance = mergeProvenance(provenance, escalated.provenance);
+        const escEvaluated = evaluateText(escalated.response.text);
+        if (escEvaluated) {
+          evaluated = escEvaluated;
+        }
+      } catch {
+        // Return verified/rejected state safely.
+      }
+    }
   }
 
-  try {
-    const json: unknown = JSON.parse(stripJsonFences(routed.response.text));
-    const parsed = RawFeesOutputSchema.safeParse(json);
-    if (!parsed.success) {
-      return { verifiedFees: [], rejectedFees: [] };
-    }
-    return verifyFeeItems(trimmed, parsed.data.fees, req.knowledgeBase);
-  } catch {
-    return { verifiedFees: [], rejectedFees: [] };
-  }
+  return {
+    verifiedFees: evaluated?.verifiedFees ?? [],
+    rejectedFees: evaluated?.rejectedFees ?? [],
+    ...(provenance ? { provenance } : {}),
+  };
 }

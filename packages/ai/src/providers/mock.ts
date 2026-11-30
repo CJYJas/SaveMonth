@@ -7,6 +7,7 @@ import type {
 
 export interface MockProviderOptions {
   name?: string;
+  model?: string;
   capabilities?: Partial<ProviderCapabilities>;
   responses?: CompletionResponse[];
   handler?: (req: CompletionRequest, index: number) => Promise<CompletionResponse>;
@@ -18,6 +19,8 @@ export function createMockProvider(opts: MockProviderOptions = {}): Provider {
 
   return {
     name: opts.name ?? "mock",
+    providerId: "mock",
+    model: opts.model ?? opts.name ?? "mock",
     capabilities: {
       image: opts.capabilities?.image ?? true,
       jsonMode: opts.capabilities?.jsonMode ?? true,

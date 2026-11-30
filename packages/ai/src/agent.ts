@@ -15,7 +15,11 @@ import {
 } from "@safemonth/core";
 import { AGENT_SYSTEM_PROMPT } from "./prompts/agent";
 import {
-  completeWithRouting,
+  type CascadeTier,
+  completeWithCascade,
+  type CompletionProvenance,
+  hasNextCascadeTier,
+  mergeProvenance,
   type Message,
   type RoleRouting,
   type ToolDef,
@@ -28,7 +32,55 @@ import {
 } from "./validators/grounding";
 
 const MAX_TOOL_CALLS = 8;
+const MAX_MODEL_CALLS = 12;
+const MAX_WALL_MS = 25_000;
 const MAX_FIXES_SHOWN = 3;
+
+class AgentBudgetError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AgentBudgetError";
+  }
+}
+
+interface AgentBudgetTracker {
+  checkCanCall: () => void;
+  isExceeded: () => boolean;
+  recordProvenance: (p: CompletionProvenance) => void;
+  getProvenance: () => CompletionProvenance | undefined;
+  getModelCalls: () => number;
+}
+
+function createAgentBudget(
+  maxModelCalls = MAX_MODEL_CALLS,
+  maxWallMs = MAX_WALL_MS,
+  now: () => number = () => Date.now(),
+): AgentBudgetTracker {
+  const startedAt = now();
+  let modelCalls = 0;
+  let provenance: CompletionProvenance | undefined;
+
+  const isExceeded = () =>
+    modelCalls >= maxModelCalls || now() - startedAt >= maxWallMs;
+
+  return {
+    isExceeded,
+    checkCanCall: () => {
+      if (modelCalls >= maxModelCalls) {
+        throw new AgentBudgetError("model_call_cap_reached");
+      }
+      if (now() - startedAt >= maxWallMs) {
+        throw new AgentBudgetError("wall_clock_limit_reached");
+      }
+      modelCalls += 1;
+    },
+    recordProvenance: (p) => {
+      provenance = mergeProvenance(provenance, p);
+    },
+    getProvenance: () => provenance,
+    getModelCalls: () => modelCalls,
+  };
+}
 
 export const WHAT_IF_TOOLS: ToolDef[] = [
   {
@@ -162,6 +214,10 @@ export interface WhatIfRequest {
   setup: Setup;
   plans: readonly Plan[];
   routing: RoleRouting;
+  allowFallback?: boolean;
+  maxModelCalls?: number;
+  maxWallMs?: number;
+  now?: () => number;
 }
 
 export interface WhatIfResult {
@@ -172,6 +228,7 @@ export interface WhatIfResult {
   usedFallbackTemplate: boolean;
   rejectedAttempts: number;
   groundingMismatches: string[];
+  provenance?: CompletionProvenance;
 }
 
 export interface FixRedMonthRequest {
@@ -180,6 +237,10 @@ export interface FixRedMonthRequest {
   purchase?: Purchase;
   routing: RoleRouting;
   question?: string;
+  allowFallback?: boolean;
+  maxModelCalls?: number;
+  maxWallMs?: number;
+  now?: () => number;
 }
 
 export interface VerifiedFix {
@@ -204,6 +265,7 @@ export interface FixRedMonthResult {
   usedFallbackTemplate: boolean;
   rejectedAttempts: number;
   groundingMismatches: string[];
+  provenance?: CompletionProvenance;
 }
 
 interface CandidateOutcome {
@@ -528,8 +590,8 @@ function describeRejectionReason(
 
 /**
  * Browser-orchestrated ReAct agent for natural-language what-if queries.
- * Executes engine tools locally, enforces max 8 tool calls, and grounds
- * every RM figure & month against verified core outputs (with template fallback).
+ * Executes engine tools locally, enforces max 8 tool calls, ~12 model calls,
+ * wall-clock limit, and grounds every RM figure & month against core outputs.
  */
 export async function runWhatIfAgent(
   req: WhatIfRequest,
@@ -540,22 +602,65 @@ export async function runWhatIfAgent(
   const seenSchedules: Schedule[] = [baselineSchedule];
   const extraAllowedSen: number[] = [req.setup.bufferSen];
 
+  const allowFallback = req.allowFallback ?? false;
+  const budget = createAgentBudget(
+    req.maxModelCalls ?? MAX_MODEL_CALLS,
+    req.maxWallMs ?? MAX_WALL_MS,
+    req.now,
+  );
+
   const messages: Message[] = [{ role: "user", content: req.question }];
   let toolCallCount = 0;
   let candidateText = "";
+  let currentTier: CascadeTier = "primary";
+
+  const withProv = <T extends Record<string, unknown>>(res: T) => {
+    const prov = budget.getProvenance();
+    return prov ? { ...res, provenance: prov } : res;
+  };
 
   for (let step = 0; step <= MAX_TOOL_CALLS; step += 1) {
     const toolsForTurn = toolCallCount < MAX_TOOL_CALLS ? WHAT_IF_TOOLS : [];
-    const routed = await completeWithRouting(
-      {
-        role: "agent",
-        system: AGENT_SYSTEM_PROMPT,
-        messages,
-        tools: toolsForTurn,
-        temperature: 0,
-      },
-      req.routing,
-    );
+    let routed;
+    try {
+      routed = await completeWithCascade(
+        {
+          role: "agent",
+          system: AGENT_SYSTEM_PROMPT,
+          messages,
+          tools: toolsForTurn,
+          temperature: 0,
+        },
+        req.routing,
+        {
+          allowFallback,
+          startTier: currentTier,
+          onBeforeCall: budget.checkCanCall,
+        },
+      );
+      budget.recordProvenance(routed.provenance);
+      currentTier = routed.provenance.fellBack
+        ? "fallback"
+        : routed.provenance.escalated
+          ? "escalation"
+          : "primary";
+    } catch (err) {
+      if (err instanceof AgentBudgetError) {
+        return withProv({
+          explanation: buildWhatIfTemplateExplanation(
+            activeSchedule,
+            simulatedPurchase,
+          ),
+          schedule: activeSchedule,
+          ...(simulatedPurchase ? { simulatedPurchase } : {}),
+          toolCallCount,
+          usedFallbackTemplate: true,
+          rejectedAttempts: 0,
+          groundingMismatches: [],
+        });
+      }
+      throw err;
+    }
 
     const calls = routed.response.toolCalls ?? [];
     if (calls.length > 0 && toolCallCount < MAX_TOOL_CALLS) {
@@ -594,7 +699,7 @@ export async function runWhatIfAgent(
     }
 
     if (calls.length > 0 && toolCallCount >= MAX_TOOL_CALLS) {
-      return {
+      return withProv({
         explanation: buildWhatIfTemplateExplanation(
           activeSchedule,
           simulatedPurchase,
@@ -605,7 +710,7 @@ export async function runWhatIfAgent(
         usedFallbackTemplate: true,
         rejectedAttempts: 0,
         groundingMismatches: [],
-      };
+      });
     }
 
     candidateText = routed.response.text?.trim() ?? "";
@@ -613,7 +718,7 @@ export async function runWhatIfAgent(
   }
 
   if (!candidateText) {
-    return {
+    return withProv({
       explanation: buildWhatIfTemplateExplanation(
         activeSchedule,
         simulatedPurchase,
@@ -624,7 +729,7 @@ export async function runWhatIfAgent(
       usedFallbackTemplate: true,
       rejectedAttempts: 1,
       groundingMismatches: ["Empty model explanation"],
-    };
+    });
   }
 
   const firstCheck = verifyExplanationGrounding(
@@ -634,7 +739,7 @@ export async function runWhatIfAgent(
     seenSchedules,
   );
   if (firstCheck.ok) {
-    return {
+    return withProv({
       explanation: candidateText,
       schedule: activeSchedule,
       ...(simulatedPurchase ? { simulatedPurchase } : {}),
@@ -642,7 +747,7 @@ export async function runWhatIfAgent(
       usedFallbackTemplate: false,
       rejectedAttempts: 0,
       groundingMismatches: [],
-    };
+    });
   }
 
   messages.push({ role: "assistant", content: candidateText });
@@ -651,8 +756,9 @@ export async function runWhatIfAgent(
     content: `Your explanation failed number grounding: ${firstCheck.mismatches.join("; ")}. Regenerate using ONLY figures and months present in the tool results.`,
   });
 
+  let lastMismatches = firstCheck.mismatches;
   try {
-    const retryRouted = await completeWithRouting(
+    const retryRouted = await completeWithCascade(
       {
         role: "agent",
         system: AGENT_SYSTEM_PROMPT,
@@ -661,7 +767,13 @@ export async function runWhatIfAgent(
         temperature: 0,
       },
       req.routing,
+      {
+        allowFallback,
+        startTier: currentTier,
+        onBeforeCall: budget.checkCanCall,
+      },
     );
+    budget.recordProvenance(retryRouted.provenance);
     const retryText = retryRouted.response.text?.trim() ?? "";
     if (retryText) {
       const secondCheck = verifyExplanationGrounding(
@@ -671,7 +783,7 @@ export async function runWhatIfAgent(
         seenSchedules,
       );
       if (secondCheck.ok) {
-        return {
+        return withProv({
           explanation: retryText,
           schedule: activeSchedule,
           ...(simulatedPurchase ? { simulatedPurchase } : {}),
@@ -679,26 +791,74 @@ export async function runWhatIfAgent(
           usedFallbackTemplate: false,
           rejectedAttempts: 1,
           groundingMismatches: firstCheck.mismatches,
-        };
+        });
       }
-      return {
-        explanation: buildWhatIfTemplateExplanation(
-          activeSchedule,
-          simulatedPurchase,
-        ),
-        schedule: activeSchedule,
-        ...(simulatedPurchase ? { simulatedPurchase } : {}),
-        toolCallCount,
-        usedFallbackTemplate: true,
-        rejectedAttempts: 2,
-        groundingMismatches: secondCheck.mismatches,
-      };
+      lastMismatches = secondCheck.mismatches;
     }
   } catch {
-    // Fall back to deterministic template on provider error.
+    // Fall through to escalation / template fallback.
   }
 
-  return {
+  // Objective signal: number-grounding failed twice -> escalate/fallback if configured & within budget.
+  let nextTier = hasNextCascadeTier(
+    "agent",
+    req.routing,
+    currentTier,
+    allowFallback,
+  );
+  while (nextTier) {
+    try {
+      const escRouted = await completeWithCascade(
+        {
+          role: "agent",
+          system: AGENT_SYSTEM_PROMPT,
+          messages,
+          tools: [],
+          temperature: 0,
+        },
+        req.routing,
+        {
+          allowFallback,
+          startTier: nextTier,
+          onBeforeCall: budget.checkCanCall,
+        },
+      );
+      budget.recordProvenance(escRouted.provenance);
+      const escText = escRouted.response.text?.trim() ?? "";
+      if (escText) {
+        const escCheck = verifyExplanationGrounding(
+          escText,
+          activeSchedule,
+          extraAllowedSen,
+          seenSchedules,
+        );
+        if (escCheck.ok) {
+          return withProv({
+            explanation: escText,
+            schedule: activeSchedule,
+            ...(simulatedPurchase ? { simulatedPurchase } : {}),
+            toolCallCount,
+            usedFallbackTemplate: false,
+            rejectedAttempts: 2,
+            groundingMismatches: lastMismatches,
+          });
+        }
+        lastMismatches = escCheck.mismatches;
+      }
+    } catch (err) {
+      if (err instanceof AgentBudgetError) break;
+      // Advance to fallback or deterministic template.
+    }
+    currentTier = nextTier;
+    nextTier = hasNextCascadeTier(
+      "agent",
+      req.routing,
+      currentTier,
+      allowFallback,
+    );
+  }
+
+  return withProv({
     explanation: buildWhatIfTemplateExplanation(
       activeSchedule,
       simulatedPurchase,
@@ -708,15 +868,16 @@ export async function runWhatIfAgent(
     toolCallCount,
     usedFallbackTemplate: true,
     rejectedAttempts: 2,
-    groundingMismatches: firstCheck.mismatches,
-  };
+    groundingMismatches: lastMismatches,
+  });
 }
 
 /**
  * Fix-my-red-month orchestrator.
  * Re-runs every candidate through the deterministic engine, admits at most 3
  * verified fixes with zero red months, records rejected candidates with reasons,
- * and checks explanation grounding.
+ * enforces model-call/wall-clock limits, checks solvePurchase before escalating
+ * on 0 verified fixes, and checks explanation grounding.
  */
 export async function runFixRedMonthAgent(
   req: FixRedMonthRequest,
@@ -729,6 +890,13 @@ export async function runFixRedMonthAgent(
   const rejectedCandidates: RejectedCandidate[] = [];
   const seenLabels = new Set<string>();
 
+  const allowFallback = req.allowFallback ?? false;
+  const budget = createAgentBudget(
+    req.maxModelCalls ?? MAX_MODEL_CALLS,
+    req.maxWallMs ?? MAX_WALL_MS,
+    req.now,
+  );
+
   const prompt =
     req.question?.trim() ||
     (req.purchase
@@ -738,114 +906,174 @@ export async function runFixRedMonthAgent(
   const messages: Message[] = [{ role: "user", content: prompt }];
   let toolCallCount = 0;
   let candidateText = "";
+  let currentTier: CascadeTier = "primary";
 
-  for (let step = 0; step <= MAX_TOOL_CALLS; step += 1) {
-    const toolsForTurn =
-      toolCallCount < MAX_TOOL_CALLS ? FIX_RED_MONTH_TOOLS : [];
-    const routed = await completeWithRouting(
-      {
-        role: "agent",
-        system: AGENT_SYSTEM_PROMPT,
-        messages,
-        tools: toolsForTurn,
-        temperature: 0,
-      },
-      req.routing,
-    );
+  const withProv = <T extends Record<string, unknown>>(res: T) => {
+    const prov = budget.getProvenance();
+    return prov ? { ...res, provenance: prov } : res;
+  };
 
-    const calls = routed.response.toolCalls ?? [];
-    if (calls.length > 0 && toolCallCount < MAX_TOOL_CALLS) {
-      const allowedCalls = calls.slice(0, MAX_TOOL_CALLS - toolCallCount);
-      messages.push({
-        role: "assistant",
-        content: routed.response.text ?? "",
-        toolCalls: allowedCalls,
-      });
-
-      for (const call of allowedCalls) {
-        toolCallCount += 1;
-        const exec = executeAgentTool(
-          call.name,
-          call.arguments,
-          req.setup,
-          req.plans,
-          req.purchase,
+  async function runFixToolLoop(startTier: CascadeTier): Promise<"done" | "budget_hit"> {
+    currentTier = startTier;
+    for (let step = 0; step <= MAX_TOOL_CALLS; step += 1) {
+      const toolsForTurn =
+        toolCallCount < MAX_TOOL_CALLS ? FIX_RED_MONTH_TOOLS : [];
+      let routed;
+      try {
+        routed = await completeWithCascade(
+          {
+            role: "agent",
+            system: AGENT_SYSTEM_PROMPT,
+            messages,
+            tools: toolsForTurn,
+            temperature: 0,
+          },
+          req.routing,
+          {
+            allowFallback,
+            startTier: currentTier,
+            onBeforeCall: budget.checkCanCall,
+          },
         );
-        extraAllowedSen.push(...exec.extraSen);
-
-        if (exec.rejectedReason && !seenLabels.has(exec.rejectedReason.label)) {
-          seenLabels.add(exec.rejectedReason.label);
-          rejectedCandidates.push(exec.rejectedReason);
+        budget.recordProvenance(routed.provenance);
+        currentTier = routed.provenance.fellBack
+          ? "fallback"
+          : routed.provenance.escalated
+            ? "escalation"
+            : "primary";
+      } catch (err) {
+        if (err instanceof AgentBudgetError) {
+          return "budget_hit";
         }
+        throw err;
+      }
 
-        const candidatesToVerify = [
-          ...(exec.candidate ? [exec.candidate] : []),
-          ...(exec.extraCandidates ?? []),
-        ];
+      const calls = routed.response.toolCalls ?? [];
+      if (calls.length > 0 && toolCallCount < MAX_TOOL_CALLS) {
+        const allowedCalls = calls.slice(0, MAX_TOOL_CALLS - toolCallCount);
+        messages.push({
+          role: "assistant",
+          content: routed.response.text ?? "",
+          toolCalls: allowedCalls,
+        });
 
-        for (const cand of candidatesToVerify) {
-          if (seenLabels.has(cand.label)) continue;
-          seenLabels.add(cand.label);
-          // Re-run through the deterministic engine independently; ignore model claims.
-          const verifiedSchedule = buildSchedule(
+        for (const call of allowedCalls) {
+          toolCallCount += 1;
+          const exec = executeAgentTool(
+            call.name,
+            call.arguments,
             req.setup,
-            cand.plans,
-            cand.purchase,
+            req.plans,
+            req.purchase,
           );
-          seenSchedules.push(verifiedSchedule);
+          extraAllowedSen.push(...exec.extraSen);
 
-          const stillHasRed = verifiedSchedule.months.some(
-            (m) => m.status === "red",
-          );
-          if (!stillHasRed) {
-            if (verifiedFixes.length < MAX_FIXES_SHOWN) {
-              verifiedFixes.push({
-                id: `fix-${verifiedFixes.length + 1}`,
+          if (exec.rejectedReason && !seenLabels.has(exec.rejectedReason.label)) {
+            seenLabels.add(exec.rejectedReason.label);
+            rejectedCandidates.push(exec.rejectedReason);
+          }
+
+          const candidatesToVerify = [
+            ...(exec.candidate ? [exec.candidate] : []),
+            ...(exec.extraCandidates ?? []),
+          ];
+
+          for (const cand of candidatesToVerify) {
+            if (seenLabels.has(cand.label)) continue;
+            seenLabels.add(cand.label);
+            // Re-run through the deterministic engine independently; ignore model claims.
+            const verifiedSchedule = buildSchedule(
+              req.setup,
+              cand.plans,
+              cand.purchase,
+            );
+            seenSchedules.push(verifiedSchedule);
+
+            const stillHasRed = verifiedSchedule.months.some(
+              (m) => m.status === "red",
+            );
+            if (!stillHasRed) {
+              if (verifiedFixes.length < MAX_FIXES_SHOWN) {
+                verifiedFixes.push({
+                  id: `fix-${verifiedFixes.length + 1}`,
+                  label: cand.label,
+                  ...(cand.purchase ? { purchase: cand.purchase } : {}),
+                  plans: cand.plans,
+                  schedule: verifiedSchedule,
+                });
+              }
+            } else {
+              rejectedCandidates.push({
                 label: cand.label,
-                ...(cand.purchase ? { purchase: cand.purchase } : {}),
-                plans: cand.plans,
+                reason: describeRejectionReason(baselineSchedule, verifiedSchedule),
                 schedule: verifiedSchedule,
               });
             }
-          } else {
-            rejectedCandidates.push({
-              label: cand.label,
-              reason: describeRejectionReason(baselineSchedule, verifiedSchedule),
-              schedule: verifiedSchedule,
-            });
           }
-        }
-        if (candidatesToVerify.length === 0 && exec.schedule) {
-          seenSchedules.push(exec.schedule);
-        }
+          if (candidatesToVerify.length === 0 && exec.schedule) {
+            seenSchedules.push(exec.schedule);
+          }
 
-        messages.push({
-          role: "tool",
-          toolCallId: call.id,
-          name: call.name,
-          content: JSON.stringify(exec.output),
-        });
+          messages.push({
+            role: "tool",
+            toolCallId: call.id,
+            name: call.name,
+            content: JSON.stringify(exec.output),
+          });
+        }
+        continue;
       }
-      continue;
-    }
 
-    if (calls.length > 0 && toolCallCount >= MAX_TOOL_CALLS) {
-      return {
-        explanation: buildFixTemplateExplanation(
-          verifiedFixes,
-          rejectedCandidates,
-        ),
+      if (calls.length > 0 && toolCallCount >= MAX_TOOL_CALLS) {
+        return "budget_hit";
+      }
+
+      candidateText = routed.response.text?.trim() ?? "";
+      return "done";
+    }
+    return "done";
+  }
+
+  const loopStatus = await runFixToolLoop("primary");
+
+  // Objective signal: if 0 verified fixes and a purchase exists, check solvePurchase FIRST.
+  // Do NOT escalate if the solver itself finds no feasible option.
+  if (verifiedFixes.length === 0 && req.purchase && !budget.isExceeded()) {
+    const solved = solvePurchase(
+      req.setup,
+      req.plans,
+      { name: req.purchase.name, amountSen: req.purchase.amountSen },
+      [],
+    );
+    const escTier = hasNextCascadeTier(
+      "agent",
+      req.routing,
+      currentTier,
+      allowFallback,
+    );
+    if (solved.options.length > 0 && escTier) {
+      messages.push({
+        role: "user",
+        content:
+          "Primary attempt found 0 verified fixes, but a feasible option exists. Try simulate_purchase with instalment (n=3,6,12) or different months.",
+      });
+      await runFixToolLoop(escTier);
+    }
+  }
+
+  if (loopStatus === "budget_hit" && verifiedFixes.length === 0 && !candidateText) {
+    return withProv({
+      explanation: buildFixTemplateExplanation(
         verifiedFixes,
         rejectedCandidates,
-        toolCallCount,
-        usedFallbackTemplate: true,
-        rejectedAttempts: 0,
-        groundingMismatches: [],
-      };
-    }
-
-    candidateText = routed.response.text?.trim() ?? "";
-    break;
+      ),
+      verifiedFixes,
+      rejectedCandidates,
+      toolCallCount,
+      usedFallbackTemplate: true,
+      rejectedAttempts: 0,
+      groundingMismatches: [],
+    });
   }
 
   const primarySchedule = verifiedFixes[0]?.schedule ?? baselineSchedule;
@@ -854,7 +1082,7 @@ export async function runFixRedMonthAgent(
     verifiedFixes.length > 0 || /no\s+(verified\s+)?fix/i.test(text);
 
   if (!candidateText || !isPlainNoFix(candidateText)) {
-    return {
+    return withProv({
       explanation: buildFixTemplateExplanation(
         verifiedFixes,
         rejectedCandidates,
@@ -865,7 +1093,7 @@ export async function runFixRedMonthAgent(
       usedFallbackTemplate: true,
       rejectedAttempts: candidateText ? 1 : 0,
       groundingMismatches: [],
-    };
+    });
   }
 
   const firstCheck = verifyExplanationGrounding(
@@ -875,7 +1103,7 @@ export async function runFixRedMonthAgent(
     seenSchedules,
   );
   if (firstCheck.ok) {
-    return {
+    return withProv({
       explanation: candidateText,
       verifiedFixes,
       rejectedCandidates,
@@ -883,7 +1111,7 @@ export async function runFixRedMonthAgent(
       usedFallbackTemplate: false,
       rejectedAttempts: 0,
       groundingMismatches: [],
-    };
+    });
   }
 
   messages.push({ role: "assistant", content: candidateText });
@@ -892,8 +1120,9 @@ export async function runFixRedMonthAgent(
     content: `Your explanation failed number grounding: ${firstCheck.mismatches.join("; ")}. Regenerate using ONLY figures and months present in the tool results.`,
   });
 
+  let lastMismatches = firstCheck.mismatches;
   try {
-    const retryRouted = await completeWithRouting(
+    const retryRouted = await completeWithCascade(
       {
         role: "agent",
         system: AGENT_SYSTEM_PROMPT,
@@ -902,7 +1131,13 @@ export async function runFixRedMonthAgent(
         temperature: 0,
       },
       req.routing,
+      {
+        allowFallback,
+        startTier: currentTier,
+        onBeforeCall: budget.checkCanCall,
+      },
     );
+    budget.recordProvenance(retryRouted.provenance);
     const retryText = retryRouted.response.text?.trim() ?? "";
     if (retryText && isPlainNoFix(retryText)) {
       const secondCheck = verifyExplanationGrounding(
@@ -912,7 +1147,7 @@ export async function runFixRedMonthAgent(
         seenSchedules,
       );
       if (secondCheck.ok) {
-        return {
+        return withProv({
           explanation: retryText,
           verifiedFixes,
           rejectedCandidates,
@@ -920,26 +1155,73 @@ export async function runFixRedMonthAgent(
           usedFallbackTemplate: false,
           rejectedAttempts: 1,
           groundingMismatches: firstCheck.mismatches,
-        };
+        });
       }
-      return {
-        explanation: buildFixTemplateExplanation(
-          verifiedFixes,
-          rejectedCandidates,
-        ),
-        verifiedFixes,
-        rejectedCandidates,
-        toolCallCount,
-        usedFallbackTemplate: true,
-        rejectedAttempts: 2,
-        groundingMismatches: secondCheck.mismatches,
-      };
+      lastMismatches = secondCheck.mismatches;
     }
   } catch {
-    // Fall back safely on provider error.
+    // Try next tier below if available.
   }
 
-  return {
+  let nextTier = hasNextCascadeTier(
+    "agent",
+    req.routing,
+    currentTier,
+    allowFallback,
+  );
+  while (nextTier) {
+    try {
+      const escRouted = await completeWithCascade(
+        {
+          role: "agent",
+          system: AGENT_SYSTEM_PROMPT,
+          messages,
+          tools: [],
+          temperature: 0,
+        },
+        req.routing,
+        {
+          allowFallback,
+          startTier: nextTier,
+          onBeforeCall: budget.checkCanCall,
+        },
+      );
+      budget.recordProvenance(escRouted.provenance);
+      const escText = escRouted.response.text?.trim() ?? "";
+      if (escText && isPlainNoFix(escText)) {
+        const escCheck = verifyExplanationGrounding(
+          escText,
+          primarySchedule,
+          extraAllowedSen,
+          seenSchedules,
+        );
+        if (escCheck.ok) {
+          return withProv({
+            explanation: escText,
+            verifiedFixes,
+            rejectedCandidates,
+            toolCallCount,
+            usedFallbackTemplate: false,
+            rejectedAttempts: 2,
+            groundingMismatches: lastMismatches,
+          });
+        }
+        lastMismatches = escCheck.mismatches;
+      }
+    } catch (err) {
+      if (err instanceof AgentBudgetError) break;
+      // Advance to fallback / deterministic template.
+    }
+    currentTier = nextTier;
+    nextTier = hasNextCascadeTier(
+      "agent",
+      req.routing,
+      currentTier,
+      allowFallback,
+    );
+  }
+
+  return withProv({
     explanation: buildFixTemplateExplanation(
       verifiedFixes,
       rejectedCandidates,
@@ -949,6 +1231,6 @@ export async function runFixRedMonthAgent(
     toolCallCount,
     usedFallbackTemplate: true,
     rejectedAttempts: 2,
-    groundingMismatches: firstCheck.mismatches,
-  };
+    groundingMismatches: lastMismatches,
+  });
 }
