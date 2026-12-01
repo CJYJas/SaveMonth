@@ -13,7 +13,7 @@ import {
   solvePurchase,
   YearMonthSchema,
 } from "@safemonth/core";
-import { AGENT_SYSTEM_PROMPT } from "./prompts/agent";
+import { buildAgentSystemPrefix } from "./prompts/agent";
 import {
   type CascadeTier,
   completeWithCascade,
@@ -35,6 +35,288 @@ const MAX_TOOL_CALLS = 8;
 const MAX_MODEL_CALLS = 12;
 const MAX_WALL_MS = 25_000;
 const MAX_FIXES_SHOWN = 3;
+
+export type AgentToolProtocol = "auto" | "json_action" | "native";
+
+export const AgentActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("call_tool"),
+    tool: z.string().min(1),
+    args: z.record(z.string(), z.unknown()).default({}),
+  }),
+  z.object({
+    action: z.literal("final"),
+    explanation: z.string().min(1),
+  }),
+]);
+
+export type AgentAction = z.infer<typeof AgentActionSchema>;
+
+function stripJsonFences(text: string): string {
+  const trimmed = text.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  return fenced?.[1]?.trim() ?? trimmed;
+}
+
+function looksLikeJsonObject(text: string): boolean {
+  const stripped = stripJsonFences(text);
+  return stripped.startsWith("{");
+}
+
+function parseAgentJsonAction(
+  rawText: string,
+): { ok: true; action: AgentAction } | { ok: false; error: string } {
+  const cleaned = stripJsonFences(rawText);
+  if (!cleaned) {
+    return { ok: false, error: "Empty response; expected JSON action object" };
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(cleaned);
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Invalid JSON syntax (${err instanceof Error ? err.message : "parse error"})`,
+    };
+  }
+  const checked = AgentActionSchema.safeParse(parsedJson);
+  if (!checked.success) {
+    return {
+      ok: false,
+      error: checked.error.issues
+        .map((i) => `${i.path.join(".") || "root"}: ${i.message}`)
+        .join("; "),
+    };
+  }
+  return { ok: true, action: checked.data };
+}
+
+function unwrapExplanationText(
+  rawText: string,
+  requireJsonAction: boolean,
+): string {
+  const trimmed = rawText.trim();
+  if (!trimmed) return "";
+  if (requireJsonAction || looksLikeJsonObject(trimmed)) {
+    const parsed = parseAgentJsonAction(trimmed);
+    if (parsed.ok && parsed.action.action === "final") {
+      return parsed.action.explanation.trim();
+    }
+    if (requireJsonAction) return "";
+  }
+  return trimmed;
+}
+
+interface ParsedToolCallItem {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  mode: "native" | "json_action";
+  rawText: string;
+}
+
+type AgentTurnOutcome =
+  | { kind: "tool_calls"; tier: CascadeTier; calls: ParsedToolCallItem[] }
+  | { kind: "final"; tier: CascadeTier; text: string }
+  | { kind: "budget_hit"; tier: CascadeTier };
+
+async function runAgentTurn(params: {
+  step: number;
+  systemPrefix: string;
+  messages: Message[];
+  tools: ToolDef[];
+  allowNativeTools: boolean;
+  requireJsonAction: boolean;
+  routing: RoleRouting;
+  allowFallback: boolean;
+  currentTier: CascadeTier;
+  budget: AgentBudgetTracker;
+  toolCallCount: number;
+}): Promise<AgentTurnOutcome> {
+  const {
+    step,
+    systemPrefix,
+    messages,
+    tools,
+    allowNativeTools,
+    requireJsonAction,
+    routing,
+    allowFallback,
+    budget,
+    toolCallCount,
+  } = params;
+  let tier = params.currentTier;
+
+  const invokeModel = async (
+    invokeTier: CascadeTier,
+    includeTools: boolean,
+  ) => {
+    const routed = await completeWithCascade(
+      {
+        role: "agent",
+        system: systemPrefix,
+        messages,
+        ...(includeTools && allowNativeTools && toolCallCount < MAX_TOOL_CALLS
+          ? { tools }
+          : {}),
+        temperature: 0,
+      },
+      routing,
+      {
+        allowFallback,
+        startTier: invokeTier,
+        onBeforeCall: budget.checkCanCall,
+      },
+    );
+    budget.recordProvenance(routed.provenance);
+    tier = routed.provenance.fellBack
+      ? "fallback"
+      : routed.provenance.escalated
+        ? "escalation"
+        : "primary";
+    return routed;
+  };
+
+  let firstRouted;
+  try {
+    firstRouted = await invokeModel(tier, true);
+  } catch (err) {
+    if (err instanceof AgentBudgetError) {
+      return { kind: "budget_hit", tier };
+    }
+    throw err;
+  }
+
+  const nativeCalls = firstRouted.response.toolCalls ?? [];
+  if (allowNativeTools && nativeCalls.length > 0) {
+    return {
+      kind: "tool_calls",
+      tier,
+      calls: nativeCalls.map((c) => ({
+        id: c.id,
+        name: c.name,
+        arguments: c.arguments,
+        mode: "native" as const,
+        rawText: firstRouted.response.text ?? "",
+      })),
+    };
+  }
+
+  const rawText = firstRouted.response.text?.trim() ?? "";
+  const shouldParseJson = requireJsonAction || looksLikeJsonObject(rawText);
+  if (!shouldParseJson) {
+    return { kind: "final", tier, text: rawText };
+  }
+
+  const firstParse = parseAgentJsonAction(rawText);
+  if (firstParse.ok) {
+    if (firstParse.action.action === "call_tool") {
+      return {
+        kind: "tool_calls",
+        tier,
+        calls: [
+          {
+            id: `json-${step}`,
+            name: firstParse.action.tool,
+            arguments: firstParse.action.args,
+            mode: "json_action",
+            rawText,
+          },
+        ],
+      };
+    }
+    return { kind: "final", tier, text: firstParse.action.explanation.trim() };
+  }
+
+  // Re-ask once with the Zod/JSON parse error on the current tier.
+  messages.push({ role: "assistant", content: rawText });
+  messages.push({
+    role: "user",
+    content: `Invalid JSON action (${firstParse.error}). Return ONLY one valid JSON object: {"action":"call_tool","tool":"...","args":{...}} or {"action":"final","explanation":"..."}.`,
+  });
+
+  let secondError = firstParse.error;
+  try {
+    const retryRouted = await invokeModel(tier, false);
+    const retryText = retryRouted.response.text?.trim() ?? "";
+    const retryParse = parseAgentJsonAction(retryText);
+    if (retryParse.ok) {
+      if (retryParse.action.action === "call_tool") {
+        return {
+          kind: "tool_calls",
+          tier,
+          calls: [
+            {
+              id: `json-${step}-r`,
+              name: retryParse.action.tool,
+              arguments: retryParse.action.args,
+              mode: "json_action",
+              rawText: retryText,
+            },
+          ],
+        };
+      }
+      return {
+        kind: "final",
+        tier,
+        text: retryParse.action.explanation.trim(),
+      };
+    }
+    secondError = retryParse.error;
+  } catch (err) {
+    if (err instanceof AgentBudgetError) {
+      return { kind: "budget_hit", tier };
+    }
+  }
+
+  // Double parse failure -> escalate / fallback if configured.
+  let nextTier = hasNextCascadeTier("agent", routing, tier, allowFallback);
+  while (nextTier) {
+    messages.push({
+      role: "user",
+      content: `Previous tier failed JSON action validation (${secondError}). Respond with ONLY one valid JSON action object.`,
+    });
+    try {
+      const escRouted = await invokeModel(nextTier, false);
+      const escText = escRouted.response.text?.trim() ?? "";
+      const escParse = parseAgentJsonAction(escText);
+      if (escParse.ok) {
+        if (escParse.action.action === "call_tool") {
+          return {
+            kind: "tool_calls",
+            tier,
+            calls: [
+              {
+                id: `json-${step}-esc`,
+                name: escParse.action.tool,
+                arguments: escParse.action.args,
+                mode: "json_action",
+                rawText: escText,
+              },
+            ],
+          };
+        }
+        return {
+          kind: "final",
+          tier,
+          text: escParse.action.explanation.trim(),
+        };
+      }
+      if (!requireJsonAction && escText && !looksLikeJsonObject(escText)) {
+        return { kind: "final", tier, text: escText };
+      }
+      secondError = escParse.error;
+    } catch (err) {
+      if (err instanceof AgentBudgetError) {
+        return { kind: "budget_hit", tier };
+      }
+    }
+    tier = nextTier;
+    nextTier = hasNextCascadeTier("agent", routing, tier, allowFallback);
+  }
+
+  return { kind: "final", tier, text: "" };
+}
 
 class AgentBudgetError extends Error {
   constructor(message: string) {
@@ -214,6 +496,7 @@ export interface WhatIfRequest {
   setup: Setup;
   plans: readonly Plan[];
   routing: RoleRouting;
+  toolProtocol?: AgentToolProtocol;
   allowFallback?: boolean;
   maxModelCalls?: number;
   maxWallMs?: number;
@@ -237,6 +520,7 @@ export interface FixRedMonthRequest {
   purchase?: Purchase;
   routing: RoleRouting;
   question?: string;
+  toolProtocol?: AgentToolProtocol;
   allowFallback?: boolean;
   maxModelCalls?: number;
   maxWallMs?: number;
@@ -603,6 +887,15 @@ export async function runWhatIfAgent(
   const extraAllowedSen: number[] = [req.setup.bufferSen];
 
   const allowFallback = req.allowFallback ?? false;
+  const protocol = req.toolProtocol ?? "auto";
+  const allowNativeTools =
+    protocol !== "json_action" &&
+    Boolean(req.routing.agent.primary.capabilities.toolCalling);
+  const requireJsonAction =
+    protocol === "json_action" ||
+    !req.routing.agent.primary.capabilities.toolCalling;
+  const systemPrefix = buildAgentSystemPrefix(WHAT_IF_TOOLS);
+
   const budget = createAgentBudget(
     req.maxModelCalls ?? MAX_MODEL_CALLS,
     req.maxWallMs ?? MAX_WALL_MS,
@@ -620,32 +913,39 @@ export async function runWhatIfAgent(
   };
 
   for (let step = 0; step <= MAX_TOOL_CALLS; step += 1) {
-    const toolsForTurn = toolCallCount < MAX_TOOL_CALLS ? WHAT_IF_TOOLS : [];
-    let routed;
-    try {
-      routed = await completeWithCascade(
-        {
-          role: "agent",
-          system: AGENT_SYSTEM_PROMPT,
-          messages,
-          tools: toolsForTurn,
-          temperature: 0,
-        },
-        req.routing,
-        {
-          allowFallback,
-          startTier: currentTier,
-          onBeforeCall: budget.checkCanCall,
-        },
-      );
-      budget.recordProvenance(routed.provenance);
-      currentTier = routed.provenance.fellBack
-        ? "fallback"
-        : routed.provenance.escalated
-          ? "escalation"
-          : "primary";
-    } catch (err) {
-      if (err instanceof AgentBudgetError) {
+    const turn = await runAgentTurn({
+      step,
+      systemPrefix,
+      messages,
+      tools: WHAT_IF_TOOLS,
+      allowNativeTools,
+      requireJsonAction,
+      routing: req.routing,
+      allowFallback,
+      currentTier,
+      budget,
+      toolCallCount,
+    });
+    currentTier = turn.tier;
+
+    if (turn.kind === "budget_hit") {
+      return withProv({
+        explanation: buildWhatIfTemplateExplanation(
+          activeSchedule,
+          simulatedPurchase,
+        ),
+        schedule: activeSchedule,
+        ...(simulatedPurchase ? { simulatedPurchase } : {}),
+        toolCallCount,
+        usedFallbackTemplate: true,
+        rejectedAttempts: 0,
+        groundingMismatches: [],
+      });
+    }
+
+    if (turn.kind === "tool_calls") {
+      const calls = turn.calls;
+      if (toolCallCount >= MAX_TOOL_CALLS) {
         return withProv({
           explanation: buildWhatIfTemplateExplanation(
             activeSchedule,
@@ -659,17 +959,25 @@ export async function runWhatIfAgent(
           groundingMismatches: [],
         });
       }
-      throw err;
-    }
 
-    const calls = routed.response.toolCalls ?? [];
-    if (calls.length > 0 && toolCallCount < MAX_TOOL_CALLS) {
       const allowedCalls = calls.slice(0, MAX_TOOL_CALLS - toolCallCount);
-      messages.push({
-        role: "assistant",
-        content: routed.response.text ?? "",
-        toolCalls: allowedCalls,
-      });
+      const isNative = allowedCalls[0]?.mode === "native";
+      if (isNative) {
+        messages.push({
+          role: "assistant",
+          content: allowedCalls[0]?.rawText ?? "",
+          toolCalls: allowedCalls.map((c) => ({
+            id: c.id,
+            name: c.name,
+            arguments: c.arguments,
+          })),
+        });
+      } else {
+        messages.push({
+          role: "assistant",
+          content: allowedCalls[0]?.rawText ?? "",
+        });
+      }
 
       for (const call of allowedCalls) {
         toolCallCount += 1;
@@ -688,32 +996,24 @@ export async function runWhatIfAgent(
         }
         extraAllowedSen.push(...exec.extraSen);
 
-        messages.push({
-          role: "tool",
-          toolCallId: call.id,
-          name: call.name,
-          content: JSON.stringify(exec.output),
-        });
+        if (call.mode === "native") {
+          messages.push({
+            role: "tool",
+            toolCallId: call.id,
+            name: call.name,
+            content: JSON.stringify(exec.output),
+          });
+        } else {
+          messages.push({
+            role: "user",
+            content: `Tool result (${call.name}): ${JSON.stringify(exec.output)}`,
+          });
+        }
       }
       continue;
     }
 
-    if (calls.length > 0 && toolCallCount >= MAX_TOOL_CALLS) {
-      return withProv({
-        explanation: buildWhatIfTemplateExplanation(
-          activeSchedule,
-          simulatedPurchase,
-        ),
-        schedule: activeSchedule,
-        ...(simulatedPurchase ? { simulatedPurchase } : {}),
-        toolCallCount,
-        usedFallbackTemplate: true,
-        rejectedAttempts: 0,
-        groundingMismatches: [],
-      });
-    }
-
-    candidateText = routed.response.text?.trim() ?? "";
+    candidateText = turn.text;
     break;
   }
 
@@ -761,9 +1061,9 @@ export async function runWhatIfAgent(
     const retryRouted = await completeWithCascade(
       {
         role: "agent",
-        system: AGENT_SYSTEM_PROMPT,
+        system: systemPrefix,
         messages,
-        tools: [],
+        ...(allowNativeTools ? { tools: [] } : {}),
         temperature: 0,
       },
       req.routing,
@@ -774,7 +1074,10 @@ export async function runWhatIfAgent(
       },
     );
     budget.recordProvenance(retryRouted.provenance);
-    const retryText = retryRouted.response.text?.trim() ?? "";
+    const retryText = unwrapExplanationText(
+      retryRouted.response.text ?? "",
+      requireJsonAction,
+    );
     if (retryText) {
       const secondCheck = verifyExplanationGrounding(
         retryText,
@@ -811,9 +1114,9 @@ export async function runWhatIfAgent(
       const escRouted = await completeWithCascade(
         {
           role: "agent",
-          system: AGENT_SYSTEM_PROMPT,
+          system: systemPrefix,
           messages,
-          tools: [],
+          ...(allowNativeTools ? { tools: [] } : {}),
           temperature: 0,
         },
         req.routing,
@@ -824,7 +1127,10 @@ export async function runWhatIfAgent(
         },
       );
       budget.recordProvenance(escRouted.provenance);
-      const escText = escRouted.response.text?.trim() ?? "";
+      const escText = unwrapExplanationText(
+        escRouted.response.text ?? "",
+        requireJsonAction,
+      );
       if (escText) {
         const escCheck = verifyExplanationGrounding(
           escText,
@@ -891,6 +1197,15 @@ export async function runFixRedMonthAgent(
   const seenLabels = new Set<string>();
 
   const allowFallback = req.allowFallback ?? false;
+  const protocol = req.toolProtocol ?? "auto";
+  const allowNativeTools =
+    protocol !== "json_action" &&
+    Boolean(req.routing.agent.primary.capabilities.toolCalling);
+  const requireJsonAction =
+    protocol === "json_action" ||
+    !req.routing.agent.primary.capabilities.toolCalling;
+  const systemPrefix = buildAgentSystemPrefix(FIX_RED_MONTH_TOOLS);
+
   const budget = createAgentBudget(
     req.maxModelCalls ?? MAX_MODEL_CALLS,
     req.maxWallMs ?? MAX_WALL_MS,
@@ -916,46 +1231,48 @@ export async function runFixRedMonthAgent(
   async function runFixToolLoop(startTier: CascadeTier): Promise<"done" | "budget_hit"> {
     currentTier = startTier;
     for (let step = 0; step <= MAX_TOOL_CALLS; step += 1) {
-      const toolsForTurn =
-        toolCallCount < MAX_TOOL_CALLS ? FIX_RED_MONTH_TOOLS : [];
-      let routed;
-      try {
-        routed = await completeWithCascade(
-          {
-            role: "agent",
-            system: AGENT_SYSTEM_PROMPT,
-            messages,
-            tools: toolsForTurn,
-            temperature: 0,
-          },
-          req.routing,
-          {
-            allowFallback,
-            startTier: currentTier,
-            onBeforeCall: budget.checkCanCall,
-          },
-        );
-        budget.recordProvenance(routed.provenance);
-        currentTier = routed.provenance.fellBack
-          ? "fallback"
-          : routed.provenance.escalated
-            ? "escalation"
-            : "primary";
-      } catch (err) {
-        if (err instanceof AgentBudgetError) {
-          return "budget_hit";
-        }
-        throw err;
+      const turn = await runAgentTurn({
+        step,
+        systemPrefix,
+        messages,
+        tools: FIX_RED_MONTH_TOOLS,
+        allowNativeTools,
+        requireJsonAction,
+        routing: req.routing,
+        allowFallback,
+        currentTier,
+        budget,
+        toolCallCount,
+      });
+      currentTier = turn.tier;
+
+      if (turn.kind === "budget_hit") {
+        return "budget_hit";
       }
 
-      const calls = routed.response.toolCalls ?? [];
-      if (calls.length > 0 && toolCallCount < MAX_TOOL_CALLS) {
+      if (turn.kind === "tool_calls") {
+        const calls = turn.calls;
+        if (toolCallCount >= MAX_TOOL_CALLS) {
+          return "budget_hit";
+        }
         const allowedCalls = calls.slice(0, MAX_TOOL_CALLS - toolCallCount);
-        messages.push({
-          role: "assistant",
-          content: routed.response.text ?? "",
-          toolCalls: allowedCalls,
-        });
+        const isNative = allowedCalls[0]?.mode === "native";
+        if (isNative) {
+          messages.push({
+            role: "assistant",
+            content: allowedCalls[0]?.rawText ?? "",
+            toolCalls: allowedCalls.map((c) => ({
+              id: c.id,
+              name: c.name,
+              arguments: c.arguments,
+            })),
+          });
+        } else {
+          messages.push({
+            role: "assistant",
+            content: allowedCalls[0]?.rawText ?? "",
+          });
+        }
 
         for (const call of allowedCalls) {
           toolCallCount += 1;
@@ -1014,21 +1331,24 @@ export async function runFixRedMonthAgent(
             seenSchedules.push(exec.schedule);
           }
 
-          messages.push({
-            role: "tool",
-            toolCallId: call.id,
-            name: call.name,
-            content: JSON.stringify(exec.output),
-          });
+          if (call.mode === "native") {
+            messages.push({
+              role: "tool",
+              toolCallId: call.id,
+              name: call.name,
+              content: JSON.stringify(exec.output),
+            });
+          } else {
+            messages.push({
+              role: "user",
+              content: `Tool result (${call.name}): ${JSON.stringify(exec.output)}`,
+            });
+          }
         }
         continue;
       }
 
-      if (calls.length > 0 && toolCallCount >= MAX_TOOL_CALLS) {
-        return "budget_hit";
-      }
-
-      candidateText = routed.response.text?.trim() ?? "";
+      candidateText = turn.text;
       return "done";
     }
     return "done";
@@ -1125,9 +1445,9 @@ export async function runFixRedMonthAgent(
     const retryRouted = await completeWithCascade(
       {
         role: "agent",
-        system: AGENT_SYSTEM_PROMPT,
+        system: systemPrefix,
         messages,
-        tools: [],
+        ...(allowNativeTools ? { tools: [] } : {}),
         temperature: 0,
       },
       req.routing,
@@ -1138,7 +1458,10 @@ export async function runFixRedMonthAgent(
       },
     );
     budget.recordProvenance(retryRouted.provenance);
-    const retryText = retryRouted.response.text?.trim() ?? "";
+    const retryText = unwrapExplanationText(
+      retryRouted.response.text ?? "",
+      requireJsonAction,
+    );
     if (retryText && isPlainNoFix(retryText)) {
       const secondCheck = verifyExplanationGrounding(
         retryText,
@@ -1174,9 +1497,9 @@ export async function runFixRedMonthAgent(
       const escRouted = await completeWithCascade(
         {
           role: "agent",
-          system: AGENT_SYSTEM_PROMPT,
+          system: systemPrefix,
           messages,
-          tools: [],
+          ...(allowNativeTools ? { tools: [] } : {}),
           temperature: 0,
         },
         req.routing,
@@ -1187,7 +1510,10 @@ export async function runFixRedMonthAgent(
         },
       );
       budget.recordProvenance(escRouted.provenance);
-      const escText = escRouted.response.text?.trim() ?? "";
+      const escText = unwrapExplanationText(
+        escRouted.response.text ?? "",
+        requireJsonAction,
+      );
       if (escText && isPlainNoFix(escText)) {
         const escCheck = verifyExplanationGrounding(
           escText,

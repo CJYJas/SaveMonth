@@ -12,8 +12,10 @@ import {
   type ToolDef,
 } from "@safemonth/ai";
 import {
-  createIlmuStubProvider,
+  createIlmuProvider,
   createOpenRouterProvider,
+  IlmuProviderError,
+  transcribeWithIlmu,
 } from "@safemonth/ai/server";
 import type { UpstreamHandler } from "./llm";
 
@@ -178,6 +180,40 @@ export interface LlmUpstreamFactories {
     capabilities?: Partial<ProviderCapabilities>;
     fetchImpl?: typeof fetch;
   }) => Provider;
+  transcribeAudio?: typeof transcribeWithIlmu;
+}
+
+interface ParsedTranscribePayload {
+  audio: Uint8Array;
+  mimeType?: string;
+  filename?: string;
+  language?: string;
+}
+
+function parseTranscribeRequest(body: unknown): ParsedTranscribePayload | null {
+  if (typeof body !== "object" || body === null) return null;
+  const rec = body as Record<string, unknown>;
+  if (rec.role !== "transcribe") return null;
+  if (typeof rec.audioBase64 !== "string" || !rec.audioBase64.trim()) {
+    return null;
+  }
+  const cleanB64 = rec.audioBase64.trim();
+  const decoded = Buffer.from(cleanB64, "base64");
+  if (decoded.byteLength === 0) {
+    return null;
+  }
+  return {
+    audio: new Uint8Array(decoded),
+    ...(typeof rec.mimeType === "string" && rec.mimeType.trim()
+      ? { mimeType: rec.mimeType.trim() }
+      : {}),
+    ...(typeof rec.filename === "string" && rec.filename.trim()
+      ? { filename: rec.filename.trim() }
+      : {}),
+    ...(typeof rec.language === "string" && rec.language.trim()
+      ? { language: rec.language.trim() }
+      : {}),
+  };
 }
 
 /**
@@ -196,6 +232,55 @@ export function createLlmUpstream(
       return { status: 501, body: { error: "provider_not_configured" } };
     }
 
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      (body as Record<string, unknown>).role === "transcribe"
+    ) {
+      const transcribeReq = parseTranscribeRequest(body);
+      if (!transcribeReq) {
+        return { status: 400, body: { error: "invalid_request" } };
+      }
+      const spec = ROLE_MODEL_CONFIG.transcribe;
+      const runTranscribe = factories.transcribeAudio ?? transcribeWithIlmu;
+      try {
+        const res = await runTranscribe({
+          apiKey: ilmuApiKey,
+          baseUrl: ilmuBaseUrl,
+          model: spec.primary,
+          audio: transcribeReq.audio,
+          ...(transcribeReq.mimeType
+            ? { mimeType: transcribeReq.mimeType }
+            : {}),
+          ...(transcribeReq.filename
+            ? { filename: transcribeReq.filename }
+            : {}),
+          ...(transcribeReq.language
+            ? { language: transcribeReq.language }
+            : {}),
+          ...(fetchImpl ? { fetchImpl } : {}),
+        });
+        return {
+          status: 200,
+          body: {
+            text: res.text,
+            usage: res.usage,
+            provenance: res.provenance,
+          },
+        };
+      } catch (err) {
+        if (err instanceof IlmuProviderError) {
+          if (err.code === "not_configured") {
+            return { status: 501, body: { error: "provider_not_configured" } };
+          }
+          if (err.code === "ilmu_audio_too_large") {
+            return { status: 413, body: { error: "audio_too_large" } };
+          }
+        }
+        return { status: 502, body: { error: "provider_error" } };
+      }
+    }
+
     const completionReq = parseCompletionRequest(body);
     if (!completionReq) {
       return { status: 400, body: { error: "invalid_request" } };
@@ -209,7 +294,16 @@ export function createLlmUpstream(
     const buildOpenRouter =
       factories.createOpenRouterModelProvider ?? createOpenRouterProvider;
     const buildIlmu =
-      factories.createIlmuModelProvider ?? (() => createIlmuStubProvider());
+      factories.createIlmuModelProvider ??
+      ((opts) =>
+        createIlmuProvider({
+          apiKey: opts.apiKey,
+          baseUrl: opts.baseUrl,
+          model: opts.model,
+          capabilities: opts.capabilities,
+          maxRetries: 0, // completeWithCascade owns the single retry + quota accounting
+          ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+        }));
 
     const routing = {} as RoleRouting;
     for (const role of VALID_COMPLETION_ROLES) {

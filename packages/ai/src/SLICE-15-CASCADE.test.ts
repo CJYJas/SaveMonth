@@ -10,6 +10,7 @@ import {
   MODEL_CAPABILITIES,
   MODEL_PRICING,
   ROLE_MODEL_CONFIG,
+  UNVERIFIED_MODEL_CAPABILITIES,
 } from "./models.config";
 import { completeWithCascade, type RoleRouting } from "./provider";
 import { createMockProvider } from "./providers/mock";
@@ -48,14 +49,21 @@ describe("SLICE-15 Step 1a: model registry, cascade policy, and provenance", () 
       fallbackAllowed: false,
     });
 
-    for (const model of Object.keys(MODEL_CAPABILITIES)) {
-      expect(MODEL_CAPABILITIES[model as keyof typeof MODEL_CAPABILITIES]).toEqual({
-        image: false,
-        jsonMode: false,
-        toolCalling: false,
-        temperature: false,
-      });
-    }
+    expect(UNVERIFIED_MODEL_CAPABILITIES).toEqual({
+      image: false,
+      jsonMode: false,
+      toolCalling: false,
+      temperature: false,
+    });
+    expect(MODEL_CAPABILITIES["ilmu-asr-v4.2"]).toEqual(
+      UNVERIFIED_MODEL_CAPABILITIES,
+    );
+    expect(MODEL_CAPABILITIES["ilmu-vision-v1.3"]).toEqual({
+      image: true,
+      jsonMode: true,
+      toolCalling: false,
+      temperature: true,
+    });
 
     expect(ESTIMATED_PRICE_TABLE_DATE).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(MODEL_PRICING["ilmu-glm-5.3-flash"]?.estimated).toBe(true);
@@ -66,7 +74,7 @@ describe("SLICE-15 Step 1a: model registry, cascade policy, and provenance", () 
   it("SLICE-15-1A-02: unverified capabilities fail explicitly with 'capability not verified' instead of silently skipping", async () => {
     const unverifiedPrimary = createMockProvider({
       name: "ilmu-vision-v1.3",
-      capabilities: MODEL_CAPABILITIES["ilmu-vision-v1.3"],
+      capabilities: UNVERIFIED_MODEL_CAPABILITIES,
       responses: [{ text: "{}" }],
     });
     const fallback = createMockProvider({

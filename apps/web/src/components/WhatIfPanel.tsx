@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Plan, Schedule, Setup } from "@safemonth/core";
 import {
+  type CompletionProvenance,
   type FixRedMonthResult,
   type RoleRouting,
   runFixRedMonthAgent,
@@ -15,6 +16,26 @@ import {
 } from "../sample/sampleFlow";
 import { FixTraceView } from "./FixTraceView";
 import { ProvenanceBadge } from "./ProvenanceBadge";
+import { Button, Card, Mascot, Notice } from "./ui";
+import { VoiceInputButton } from "./VoiceInputButton";
+
+interface WhatIfPanelProps {
+  setup: Setup | null;
+  plans: readonly Plan[];
+  routing: RoleRouting | null;
+  mode: AppMode;
+  activeResult: WhatIfResult | null;
+  activeSchedule?: Schedule | null;
+  fixResult?: FixRedMonthResult | null;
+  onResult: (result: WhatIfResult) => void;
+  onFixResult?: (result: FixRedMonthResult) => void;
+  onApplyFix?: (fix: VerifiedFix) => void;
+  onClearResult: () => void;
+  onTranscribeAudio?: (audio: Blob) => Promise<{
+    text: string;
+    provenance?: CompletionProvenance;
+  }>;
+}
 
 interface WhatIfPanelProps {
   setup: Setup | null;
@@ -42,6 +63,7 @@ export function WhatIfPanel({
   onFixResult,
   onApplyFix,
   onClearResult,
+  onTranscribeAudio,
 }: WhatIfPanelProps) {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -149,94 +171,106 @@ export function WhatIfPanel({
   }
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs">
-      <h2 className="text-lg font-semibold text-slate-900">Ask a What-If</h2>
-      <p className="mt-1 text-sm text-slate-600">
-        Ask about a purchase in English or Bahasa Malaysia. Every figure and
-        month is verified by deterministic engine code.
-      </p>
+    <Card radius="xl" className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold text-[var(--sm-ink)]">Ask a What-If</h2>
+        <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
+          Ask about a purchase in English or Bahasa Malaysia. Every figure and
+          month is verified by deterministic engine code.
+        </p>
+      </div>
 
-      <form onSubmit={handleSubmit} className="mt-4 flex flex-wrap gap-3">
+      <form onSubmit={handleSubmit} className="flex flex-wrap gap-2.5">
         <input
           type="text"
           aria-label="What-if question"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="Can I buy a RM3,000 laptop in March?"
-          className="min-w-64 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+          className="sm-input min-w-0 flex-1 basis-60"
         />
-        <button
-          type="submit"
+        <VoiceInputButton
           disabled={busy}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-        >
+          onTranscript={(transcript) => setQuestion(transcript)}
+          {...(mode === "live" && onTranscribeAudio ? { onTranscribeAudio } : {})}
+        />
+        <Button type="submit" variant="primary" disabled={busy}>
           {busy ? "Checking..." : "Check Affordability"}
-        </button>
+        </Button>
         {mode === "sample" && (
-          <button
+          <Button
             type="button"
+            variant="soft"
+            compact
             disabled={busy}
             onClick={() => {
               setQuestion(SAMPLE_DEMO_PURCHASE_QUESTION);
               void runQuery(SAMPLE_DEMO_PURCHASE_QUESTION);
             }}
-            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
           >
             Run Sample Laptop What-If
-          </button>
+          </Button>
         )}
       </form>
 
-      {errorBanner && (
-        <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
-          {errorBanner}
-        </p>
+      {busy && (
+        <div className="flex items-center gap-3 rounded-2xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-4 py-3">
+          <Mascot mood="thinking" size={38} />
+          <div className="flex-1 space-y-1.5">
+            <p className="text-xs font-semibold text-[var(--sm-ink)]">
+              Running what-if simulation...
+            </p>
+            <div className="sm-skeleton h-2.5 w-44 rounded-full" />
+          </div>
+        </div>
       )}
 
+      {errorBanner && <Notice tone="error">{errorBanner}</Notice>}
+
       {activeResult && (
-        <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-4">
+        <Card tone="soft" padding="sm" className="sm-fade-up space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
+              <span className="inline-flex items-center rounded-full border border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--sm-green-ink)]">
                 {activeResult.usedFallbackTemplate
                   ? "Verified engine template (ungrounded model output rejected)"
                   : "Verified against core"}
               </span>
               <ProvenanceBadge provenance={activeResult.provenance} />
             </div>
-            <button
-              type="button"
-              onClick={onClearResult}
-              className="text-xs font-medium text-slate-700 underline hover:text-slate-900"
-            >
+            <Button type="button" variant="ghost" compact onClick={onClearResult}>
               Clear What-If
-            </button>
+            </Button>
           </div>
-          <p className="mt-2 text-sm text-slate-900">
+          <p className="text-sm leading-relaxed text-[var(--sm-ink)]">
             {activeResult.explanation}
           </p>
-        </div>
+        </Card>
       )}
 
       {hasRedMonth && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3">
-          <span className="text-xs font-medium text-red-900">
-            Your 12-month schedule has at least one red month.
-          </span>
-          <button
-            type="button"
-            disabled={fixBusy}
-            onClick={handleFixIt}
-            className="rounded-md bg-red-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-50"
-          >
-            {fixBusy ? "Finding verified fixes..." : "Fix it"}
-          </button>
-        </div>
+        <Card tone="danger" padding="sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-[var(--sm-red-ink)]">
+              Your 12-month schedule has at least one red month. Want to check
+              safer timing or instalment spreads?
+            </span>
+            <Button
+              type="button"
+              variant="primary"
+              compact
+              disabled={fixBusy}
+              onClick={handleFixIt}
+            >
+              {fixBusy ? "Finding verified fixes..." : "Fix it"}
+            </Button>
+          </div>
+        </Card>
       )}
 
       {fixResult && onApplyFix && (
         <FixTraceView result={fixResult} onPreviewFix={onApplyFix} />
       )}
-    </section>
+    </Card>
   );
 }

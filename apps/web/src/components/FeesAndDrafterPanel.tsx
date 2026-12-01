@@ -12,6 +12,7 @@ import type { AppMode } from "../auth/AuthControls";
 import { formatSenToRM } from "../format";
 import { createSampleRouting } from "../sample/sampleFlow";
 import { ProvenanceBadge } from "./ProvenanceBadge";
+import { Button, Card, Notice } from "./ui";
 
 interface FeesAndDrafterPanelProps {
   setup: Setup | null;
@@ -123,36 +124,39 @@ export function FeesAndDrafterPanel({
   }
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">
-          Terms Fee Flags &amp; Restructuring Drafter
-        </h2>
-        <p className="mt-1 text-xs text-slate-600">
-          Checks prove the text exists, not that the model understood it.
-        </p>
+    <Card radius="xl" className="space-y-6">
+      <div className="space-y-3">
+        <div>
+          <h2 className="text-lg font-bold text-[var(--sm-ink)]">
+            Terms Fee Flags &amp; Restructuring Drafter
+          </h2>
+          <p className="mt-1 text-xs text-[var(--sm-ink-muted)]">
+            Checks prove the text exists, not that the model understood it.
+          </p>
+        </div>
 
-        <div className="mt-3 space-y-2">
+        <div className="space-y-2.5">
           <textarea
             rows={3}
             aria-label="Terms and conditions text"
             value={termsText}
             onChange={(e) => setTermsText(e.target.value)}
-            className="w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900"
+            className="sm-input w-full resize-y text-xs"
           />
-          <button
+          <Button
             type="button"
+            variant="primary"
+            compact
             disabled={feeBusy}
             onClick={handleAnalyzeFees}
-            className="rounded bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
           >
             {feeBusy ? "Checking clauses..." : "Flag Fees in Terms"}
-          </button>
-          {feeError && <p className="text-xs text-red-700">{feeError}</p>}
+          </Button>
+          {feeError && <Notice tone="error">{feeError}</Notice>}
         </div>
 
         {feeResult && (
-          <div className="mt-3 space-y-2">
+          <div className="space-y-2.5 pt-1">
             {feeResult.provenance && (
               <div>
                 <ProvenanceBadge provenance={feeResult.provenance} />
@@ -161,66 +165,73 @@ export function FeesAndDrafterPanel({
             {feeResult.verifiedFees.map((fee, idx) => (
               <div
                 key={`${fee.name}-${idx}`}
-                className="rounded border border-slate-200 bg-slate-50 p-3 text-xs"
+                className="sm-fade-up rounded-2xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] p-3.5 text-xs"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[var(--sm-ink)]">
                   <span>{fee.name}</span>
-                  <span>
+                  <span className="sm-num rounded-full border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-2.5 py-0.5">
                     {fee.amountSen !== undefined
                       ? formatSenToRM(fee.amountSen)
                       : `${fee.percent}%`}
                   </span>
                 </div>
-                <p className="mt-1 text-slate-700">
-                  <span className="font-medium">Condition: </span>
+                <p className="mt-1.5 text-[var(--sm-ink-muted)]">
+                  <span className="font-semibold text-[var(--sm-ink)]">
+                    Condition:{" "}
+                  </span>
                   {fee.condition}
                 </p>
-                <blockquote className="mt-1.5 border-l-2 border-slate-400 pl-2 text-slate-800">
+                <blockquote className="mt-2 rounded-r-xl border-l-3 border-[var(--sm-accent)] bg-[var(--sm-surface)] py-1.5 pl-3 pr-2 text-[var(--sm-ink)]">
                   {fee.quote}
                 </blockquote>
               </div>
             ))}
             {feeResult.rejectedFees.length > 0 && (
-              <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <Notice tone="warning">
                 Rejected {feeResult.rejectedFees.length} unverified fee claim(s)
                 whose quote or figure did not match the pasted text.
-              </p>
+              </Notice>
             )}
           </div>
         )}
       </div>
 
-      <div className="border-t border-slate-200 pt-5">
-        <h3 className="text-sm font-semibold text-slate-900">
-          Hardship / Restructuring Request Drafter
-        </h3>
-        <p className="mt-1 text-xs text-slate-600">
-          Review and edit the draft below before copying. SafeMonth never sends
-          messages for you.
-        </p>
+      <div className="space-y-3 border-t border-[var(--sm-border)] pt-5">
+        <div>
+          <h3 className="text-base font-bold text-[var(--sm-ink)]">
+            Hardship / Restructuring Request Drafter
+          </h3>
+          <p className="mt-1 text-xs text-[var(--sm-ink-muted)]">
+            Review and edit the draft below before copying. SafeMonth never sends
+            messages for you.
+          </p>
+        </div>
 
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2.5">
           <input
             type="text"
             value={issuer}
             onChange={(e) => setIssuer(e.target.value)}
             placeholder="Issuer name (optional)"
-            className="min-w-48 flex-1 rounded border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+            className="sm-input min-w-0 flex-1 basis-48 text-xs"
           />
-          <button
+          <Button
             type="button"
+            variant="primary"
+            compact
             disabled={draftBusy}
             onClick={handleDraftLetter}
-            className="rounded bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
           >
             {draftBusy ? "Drafting..." : "Draft Restructuring Letter"}
-          </button>
+          </Button>
         </div>
 
         {(draftNote || draftProvenance) && (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {draftNote && (
-              <p className="text-xs text-slate-600">{draftNote}</p>
+              <p className="text-xs font-medium text-[var(--sm-ink-muted)]">
+                {draftNote}
+              </p>
             )}
             <ProvenanceBadge provenance={draftProvenance} />
           </div>
@@ -235,25 +246,26 @@ export function FeesAndDrafterPanel({
             setCopiedNotice(false);
           }}
           placeholder="Your grounded draft will appear here for editing..."
-          className="mt-3 w-full rounded border border-slate-300 px-3 py-2 text-xs text-slate-900"
+          className="sm-input w-full resize-y text-xs leading-relaxed"
         />
 
-        <div className="mt-2 flex items-center gap-3">
-          <button
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
             type="button"
+            variant="secondary"
+            compact
             disabled={!draftText.trim()}
             onClick={handleCopy}
-            className="rounded border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
           >
             Copy Edited Draft
-          </button>
+          </Button>
           {copiedNotice && (
-            <span className="text-xs text-emerald-700">
+            <span className="text-xs font-semibold text-[var(--sm-green-ink)]">
               Copied to clipboard.
             </span>
           )}
         </div>
       </div>
-    </section>
+    </Card>
   );
 }

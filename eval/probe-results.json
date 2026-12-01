@@ -1,0 +1,84 @@
+{
+  "mode": "live",
+  "generatedAt": "2026-11-30T13:33:47.376Z",
+  "baseUrl": "https://api.ilmu.ai/v1",
+  "models": {
+    "ilmu-vision-v1.3": {
+      "model": "ilmu-vision-v1.3",
+      "capabilities": {
+        "image": true,
+        "jsonMode": true,
+        "toolCalling": false,
+        "temperature": true
+      },
+      "temperatureSampleCount": 5,
+      "distinctTemperatureOutputs": 3,
+      "malayOk": true,
+      "asrStatus": "skipped",
+      "latencyMs": 1427,
+      "notes": []
+    },
+    "ilmu-glm-5.3-flash": {
+      "model": "ilmu-glm-5.3-flash",
+      "capabilities": {
+        "image": false,
+        "jsonMode": true,
+        "toolCalling": true,
+        "temperature": true
+      },
+      "temperatureSampleCount": 5,
+      "distinctTemperatureOutputs": 5,
+      "malayOk": true,
+      "asrStatus": "skipped",
+      "latencyMs": 30692,
+      "notes": []
+    },
+    "ilmu-glm-5.3": {
+      "model": "ilmu-glm-5.3",
+      "capabilities": {
+        "image": false,
+        "jsonMode": true,
+        "toolCalling": true,
+        "temperature": true
+      },
+      "temperatureSampleCount": 5,
+      "distinctTemperatureOutputs": 5,
+      "malayOk": true,
+      "asrStatus": "skipped",
+      "latencyMs": 9765,
+      "notes": []
+    },
+    "ilmu-mini-v3.3": {
+      "model": "ilmu-mini-v3.3",
+      "capabilities": {
+        "image": false,
+        "jsonMode": true,
+        "toolCalling": true,
+        "temperature": true
+      },
+      "temperatureSampleCount": 5,
+      "distinctTemperatureOutputs": 5,
+      "malayOk": true,
+      "asrStatus": "skipped",
+      "latencyMs": 1716,
+      "notes": []
+    },
+    "ilmu-asr-v4.2": {
+      "model": "ilmu-asr-v4.2",
+      "capabilities": {
+        "image": false,
+        "jsonMode": false,
+        "toolCalling": false,
+        "temperature": false
+      },
+      "temperatureSampleCount": 0,
+      "distinctTemperatureOutputs": 0,
+      "malayOk": false,
+      "asrStatus": "passed",
+      "latencyMs": 340,
+      "notes": []
+    }
+  },
+  "suggestedConfigPatch": "// Suggested update for packages/ai/src/models.config.ts (apply after reviewing probe results):\nexport const MODEL_CAPABILITIES: Record<IlmuModelId, ModelCapabilities> = {\n  \"ilmu-vision-v1.3\": { image: true, jsonMode: true, toolCalling: false, temperature: true },\n  \"ilmu-glm-5.3-flash\": { image: false, jsonMode: true, toolCalling: true, temperature: true },\n  \"ilmu-glm-5.3\": { image: false, jsonMode: true, toolCalling: true, temperature: true },\n  \"ilmu-mini-v3.3\": { image: false, jsonMode: true, toolCalling: true, temperature: true },\n  \"ilmu-asr-v4.2\": { image: false, jsonMode: false, toolCalling: false, temperature: false },\n};",
+  "suggestedDecisionsNote": "Probe [live] summary: ilmu-vision-v1.3(img=true,json=true,tools=false,temp=true,malay=true,asr=skipped); ilmu-glm-5.3-flash(img=false,json=true,tools=true,temp=true,malay=true,asr=skipped); ilmu-glm-5.3(img=false,json=true,tools=true,temp=true,malay=true,asr=skipped); ilmu-mini-v3.3(img=false,json=true,tools=true,temp=true,malay=true,asr=skipped); ilmu-asr-v4.2(img=false,json=false,tools=false,temp=false,malay=false,asr=passed)"
+}

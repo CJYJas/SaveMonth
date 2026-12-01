@@ -1,3 +1,9 @@
+import {
+  type CompletionRole,
+  ESTIMATED_PRICE_TABLE_DATE,
+  getModelPricing,
+} from "@safemonth/ai";
+
 export type ConditionTag = "clean" | "blurry" | "cropped" | "Malay" | "mixed";
 
 export interface FieldObservation {
@@ -27,6 +33,47 @@ export interface RiskCoverageRow {
   accuracy: number;
 }
 
+export interface IlmuUsageSummary {
+  totalCalls: number;
+  ilmuCalls: number;
+  fallbackCalls: number;
+  escalatedCalls: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalReasoningTokens: number;
+  estimatedCostUsd: number;
+  pricingAsOfDate: string;
+  pricingEstimated: true;
+  fallbackRate: number;
+  escalationRate: number;
+}
+
+export interface BakeOffModelRow {
+  role: CompletionRole;
+  provider: "ilmu" | "openrouter";
+  model: string;
+  tier: "primary" | "escalation" | "fallback";
+  fixturesTotal: number;
+  passedCount: number;
+  successRate: number;
+  avgLatencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  estimatedCostUsd: number;
+  pricingAsOfDate: string;
+  pricingEstimated: true;
+  escalatedCount: number;
+  escalationRate: number;
+}
+
+export interface BakeOffReport {
+  mode: "live" | "mock";
+  generatedAt: string;
+  ilmuModels: BakeOffModelRow[];
+  fallbackModels: BakeOffModelRow[];
+}
+
 export interface EvalReport {
   mode: "live" | "mock";
   runLabel: string;
@@ -50,6 +97,24 @@ export interface EvalReport {
     validatorsOff: number;
     validatorsOn: number;
     casesEvaluated: number;
+  };
+  ilmuUsage: IlmuUsageSummary;
+  bakeOff?: BakeOffReport;
+}
+
+export function estimateTokenCostUsd(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+): { costUsd: number; asOfDate: string; estimated: true } {
+  const pricing = getModelPricing(model);
+  const costUsd =
+    (inputTokens / 1_000_000) * pricing.inputPerMillionUsd +
+    (outputTokens / 1_000_000) * pricing.outputPerMillionUsd;
+  return {
+    costUsd: Number(costUsd.toFixed(6)),
+    asOfDate: pricing.asOfDate ?? ESTIMATED_PRICE_TABLE_DATE,
+    estimated: true,
   };
 }
 
@@ -143,6 +208,19 @@ function pct(val: number): string {
   return `${(val * 100).toFixed(1)}%`;
 }
 
+function formatBakeOffTable(rows: readonly BakeOffModelRow[]) {
+  return rows.map((r) => ({
+    Role: r.role,
+    Model: r.model,
+    Tier: r.tier,
+    Pass: `${r.passedCount}/${r.fixturesTotal} (${pct(r.successRate)})`,
+    AvgMs: Math.round(r.avgLatencyMs),
+    Tokens: `${r.inputTokens}/${r.outputTokens}${r.reasoningTokens > 0 ? `+${r.reasoningTokens}r` : ""}`,
+    Escalation: pct(r.escalationRate),
+    EstCostUsd: `$${r.estimatedCostUsd.toFixed(6)}`,
+  }));
+}
+
 export function printEvalReport(report: EvalReport): void {
   const badge = report.mode === "live" ? "LIVE RUN" : "MOCK RUN";
   console.log(
@@ -190,8 +268,37 @@ export function printEvalReport(report: EvalReport): void {
       Value: pct(report.hallucinationRate.validatorsOff),
     },
     {
-      Metric: "Hallucination rate (validators ON)",
+      Metric: "Hallucination rate (ON)",
       Value: pct(report.hallucinationRate.validatorsOn),
     },
   ]);
+
+  console.log(
+    `5. ILMU Usage Summary (pricing estimated as of ${report.ilmuUsage.pricingAsOfDate}):`,
+  );
+  console.table([
+    {
+      TotalCalls: report.ilmuUsage.totalCalls,
+      IlmuCalls: report.ilmuUsage.ilmuCalls,
+      FallbackCalls: report.ilmuUsage.fallbackCalls,
+      EscalatedCalls: report.ilmuUsage.escalatedCalls,
+      Tokens: `${report.ilmuUsage.totalInputTokens}/${report.ilmuUsage.totalOutputTokens}`,
+      ReasoningTokens: report.ilmuUsage.totalReasoningTokens,
+      EscalationRate: pct(report.ilmuUsage.escalationRate),
+      FallbackRate: pct(report.ilmuUsage.fallbackRate),
+      EstCostUsd: `$${report.ilmuUsage.estimatedCostUsd.toFixed(6)}`,
+    },
+  ]);
+
+  if (report.bakeOff) {
+    console.log(
+      `\n6a. Bake-Off — ILMU Candidate Models [${report.bakeOff.mode.toUpperCase()}]:`,
+    );
+    console.table(formatBakeOffTable(report.bakeOff.ilmuModels));
+
+    console.log(
+      `6b. Bake-Off — OpenRouter Fallback Models (Separate) [${report.bakeOff.mode.toUpperCase()}]:`,
+    );
+    console.table(formatBakeOffTable(report.bakeOff.fallbackModels));
+  }
 }

@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSchedule, type Plan, type Setup } from "@safemonth/core";
@@ -7,12 +7,15 @@ import {
   createMockProvider,
   extractPlan,
   type MessagePart,
+  MODEL_CAPABILITIES,
+  ROLE_MODEL_CONFIG,
   type RoleRouting,
   runFixRedMonthAgent,
   runWhatIfAgent,
   verifyExplanationGrounding,
 } from "@safemonth/ai";
-import { createOpenRouterProvider } from "@safemonth/ai/server";
+import { createIlmuProvider } from "@safemonth/ai/server";
+import { createUsageAccumulator, runBakeOffBenchmark } from "./bakeoff";
 import {
   computeAccuracyByCondition,
   computeCalibrationTable,
@@ -39,8 +42,32 @@ interface LabelledScreenshot {
 
 export interface RunEvalOptions {
   mode?: "live" | "mock";
+  bakeOff?: boolean;
   writeResults?: boolean;
   quiet?: boolean;
+}
+
+function loadDotEnvIfPresent(repoRoot: string): void {
+  const envPath = path.join(repoRoot, ".env");
+  if (!existsSync(envPath)) return;
+  const raw = readFileSync(envPath, "utf8");
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (process.env[key] === undefined || process.env[key] === "") {
+      process.env[key] = val;
+    }
+  }
 }
 
 const EVAL_SETUP: Setup = {
@@ -120,18 +147,35 @@ function makeMockSamplesForLabel(
 
   if (item.condition === "clean" || item.condition === "Malay") {
     const s = makePlanJson(base);
-    return [{ text: s }, { text: s }, { text: s }];
+    return [
+      { text: s, usage: { inputTokens: 120, outputTokens: 40 } },
+      { text: s, usage: { inputTokens: 120, outputTokens: 40 } },
+      { text: s, usage: { inputTokens: 120, outputTokens: 40 } },
+    ];
   }
 
   if (item.condition === "mixed") {
     if (index % 2 === 0) {
       const s = makePlanJson(base);
-      return [{ text: s }, { text: s }, { text: s }];
+      return [
+        { text: s, usage: { inputTokens: 130, outputTokens: 42 } },
+        { text: s, usage: { inputTokens: 130, outputTokens: 42 } },
+        { text: s, usage: { inputTokens: 130, outputTokens: 42 } },
+      ];
     }
     return [
-      { text: makePlanJson(base) },
-      { text: makePlanJson(base) },
-      { text: makePlanJson({ ...base, remainingInstalments: null }) },
+      {
+        text: makePlanJson(base),
+        usage: { inputTokens: 130, outputTokens: 42 },
+      },
+      {
+        text: makePlanJson(base),
+        usage: { inputTokens: 130, outputTokens: 42 },
+      },
+      {
+        text: makePlanJson({ ...base, remainingInstalments: null }),
+        usage: { inputTokens: 130, outputTokens: 40 },
+      },
     ];
   }
 
@@ -140,15 +184,27 @@ function makeMockSamplesForLabel(
     if (index % 3 === 0) {
       const wrongRm = `RM${Math.floor(gt.monthlyAmountSen / 100) + 50}`;
       return [
-        { text: makePlanJson({ ...base, monthlyAmount: wrongRm }) },
-        { text: makePlanJson({ ...base, monthlyAmount: wrongRm }) },
-        { text: makePlanJson(base) },
+        {
+          text: makePlanJson({ ...base, monthlyAmount: wrongRm }),
+          usage: { inputTokens: 140, outputTokens: 42 },
+        },
+        {
+          text: makePlanJson({ ...base, monthlyAmount: wrongRm }),
+          usage: { inputTokens: 140, outputTokens: 42 },
+        },
+        {
+          text: makePlanJson(base),
+          usage: { inputTokens: 140, outputTokens: 42 },
+        },
       ];
     }
     return [
-      { text: makePlanJson(base) },
-      { text: makePlanJson(base) },
-      { text: makePlanJson({ ...base, firstDueMonth: null }) },
+      { text: makePlanJson(base), usage: { inputTokens: 140, outputTokens: 42 } },
+      { text: makePlanJson(base), usage: { inputTokens: 140, outputTokens: 42 } },
+      {
+        text: makePlanJson({ ...base, firstDueMonth: null }),
+        usage: { inputTokens: 140, outputTokens: 40 },
+      },
     ];
   }
 
@@ -156,15 +212,27 @@ function makeMockSamplesForLabel(
   if (index % 2 === 0) {
     const wrongInst = String(gt.remainingInstalments + 2);
     return [
-      { text: makePlanJson({ ...base, remainingInstalments: wrongInst }) },
-      { text: makePlanJson({ ...base, monthlyAmount: null }) },
-      { text: makePlanJson({ ...base, remainingInstalments: wrongInst }) },
+      {
+        text: makePlanJson({ ...base, remainingInstalments: wrongInst }),
+        usage: { inputTokens: 150, outputTokens: 42 },
+      },
+      {
+        text: makePlanJson({ ...base, monthlyAmount: null }),
+        usage: { inputTokens: 150, outputTokens: 40 },
+      },
+      {
+        text: makePlanJson({ ...base, remainingInstalments: wrongInst }),
+        usage: { inputTokens: 150, outputTokens: 42 },
+      },
     ];
   }
   return [
-    { text: makePlanJson(base) },
-    { text: makePlanJson({ ...base, firstDueMonth: null }) },
-    { text: makePlanJson(base) },
+    { text: makePlanJson(base), usage: { inputTokens: 150, outputTokens: 42 } },
+    {
+      text: makePlanJson({ ...base, firstDueMonth: null }),
+      usage: { inputTokens: 150, outputTokens: 40 },
+    },
+    { text: makePlanJson(base), usage: { inputTokens: 150, outputTokens: 42 } },
   ];
 }
 
@@ -313,14 +381,19 @@ export async function runEvaluation(
     readFileSync(path.join(evalRoot, "labels.json"), "utf8"),
   ) as LabelledScreenshot[];
 
-  const hasLiveEnv = Boolean(
-    process.env.OPENROUTER_API_KEY?.trim() &&
-      process.env.OPENROUTER_MODEL?.trim(),
-  );
+  const ilmuApiKey = process.env.ILMU_API_KEY?.trim() ?? "";
+  const ilmuBaseUrl =
+    process.env.ILMU_API_URL?.trim() || "https://api.ilmu.ai/v1";
+  const openRouterApiKey = process.env.OPENROUTER_API_KEY?.trim() ?? "";
+  const openRouterModel =
+    process.env.OPENROUTER_MODEL?.trim() || "openrouter/free";
+
+  const hasLiveEnv = Boolean(ilmuApiKey && ilmuBaseUrl);
   const mode: "live" | "mock" =
     options.mode ?? (hasLiveEnv ? "live" : "mock");
 
   const observations: FieldObservation[] = [];
+  const usageAcc = createUsageAccumulator();
 
   for (let i = 0; i < labels.length; i += 1) {
     const item = labels[i];
@@ -330,15 +403,20 @@ export async function runEvaluation(
     let input: string | MessagePart[];
 
     if (mode === "live") {
-      const apiKey = process.env.OPENROUTER_API_KEY ?? "";
-      const model = process.env.OPENROUTER_MODEL ?? "";
-      const liveProvider = createOpenRouterProvider({ apiKey, model });
+      const readerModel = ROLE_MODEL_CONFIG.reader.primary;
+      const liveReader = createIlmuProvider({
+        apiKey: ilmuApiKey,
+        baseUrl: ilmuBaseUrl,
+        model: readerModel,
+        capabilities: MODEL_CAPABILITIES[readerModel],
+        maxRetries: 0,
+      });
       routing = {
-        reader: { primary: liveProvider, fallback: liveProvider },
-        agent: { primary: liveProvider, fallback: liveProvider },
-        constraints: { primary: liveProvider, fallback: liveProvider },
-        fees: { primary: liveProvider, fallback: liveProvider },
-        drafter: { primary: liveProvider, fallback: liveProvider },
+        reader: { primary: liveReader, fallbackAllowed: false },
+        agent: { primary: liveReader },
+        constraints: { primary: liveReader },
+        fees: { primary: liveReader },
+        drafter: { primary: liveReader },
       };
       const imgBytes = readFileSync(path.join(evalRoot, item.imagePath));
       const ext = path.extname(item.imagePath).toLowerCase();
@@ -357,6 +435,7 @@ export async function runEvaluation(
       ];
     } else {
       const mock = createMockProvider({
+        model: ROLE_MODEL_CONFIG.reader.primary,
         responses: makeMockSamplesForLabel(item, i),
       });
       routing = wrapRouting(mock);
@@ -369,6 +448,16 @@ export async function runEvaluation(
       existingPlans: EVAL_PLANS,
       routing,
     });
+    if (extracted.provenance) {
+      // extractPlan performs 3 self-consistency samples per screenshot
+      usageAcc.record(
+        {
+          ...extracted.provenance,
+          provider: mode === "live" ? extracted.provenance.provider : "ilmu",
+        },
+        3,
+      );
+    }
 
     const draft =
       extracted.status === "confirm"
@@ -413,6 +502,44 @@ export async function runEvaluation(
   }
 
   const agentStats = await runAgentBenchmark();
+  const bakeOff = options.bakeOff
+    ? await runBakeOffBenchmark({
+        mode,
+        evalRoot,
+        ilmuApiKey,
+        ilmuBaseUrl,
+        openRouterApiKey,
+        openRouterModel,
+      })
+    : undefined;
+
+  if (bakeOff) {
+    for (const row of bakeOff.ilmuModels) {
+      usageAcc.recordCostlessRow({
+        provider: "ilmu",
+        model: row.model,
+        escalated: row.escalatedCount > 0,
+        fellBack: false,
+        inputTokens: row.inputTokens,
+        outputTokens: row.outputTokens,
+        reasoningTokens: row.reasoningTokens,
+        calls: row.fixturesTotal,
+      });
+    }
+    for (const row of bakeOff.fallbackModels) {
+      usageAcc.recordCostlessRow({
+        provider: "openrouter",
+        model: row.model,
+        escalated: false,
+        fellBack: true,
+        inputTokens: row.inputTokens,
+        outputTokens: row.outputTokens,
+        reasoningTokens: row.reasoningTokens,
+        calls: row.fixturesTotal,
+      });
+    }
+  }
+
   const syntheticCount = labels.filter((item) => item.synthetic).length;
   const realCount = labels.length - syntheticCount;
 
@@ -420,7 +547,7 @@ export async function runEvaluation(
     mode,
     runLabel:
       mode === "live"
-        ? "LIVE — real OpenRouter model inference"
+        ? "LIVE — real ILMU / OpenRouter model inference"
         : "MOCK — simulated provider responses (no live LLM calls)",
     generatedAt: new Date().toISOString(),
     datasetSize: labels.length,
@@ -446,6 +573,8 @@ export async function runEvaluation(
       validatorsOn: agentStats.hallucinationOn,
       casesEvaluated: agentStats.casesEvaluated,
     },
+    ilmuUsage: usageAcc.finalize(),
+    ...(bakeOff ? { bakeOff } : {}),
   };
 
   if (!options.quiet) {
@@ -468,9 +597,16 @@ const isMain =
     path.resolve(fileURLToPath(import.meta.url));
 
 if (isMain) {
+  const repoRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../..",
+  );
+  loadDotEnvIfPresent(repoRoot);
   const modeArg = process.argv.includes("--mock") ? "mock" : undefined;
+  const bakeOff = process.argv.includes("--bakeoff");
   void runEvaluation({
     ...(modeArg ? { mode: modeArg } : {}),
+    ...(bakeOff ? { bakeOff: true } : {}),
     writeResults: true,
     quiet: false,
   });

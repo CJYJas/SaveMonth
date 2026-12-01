@@ -47,6 +47,7 @@ export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
   reasoningTokens?: number;
+  audioSeconds?: number;
 }
 
 export interface CompletionProvenance {
@@ -58,6 +59,7 @@ export interface CompletionProvenance {
   inputTokens: number;
   outputTokens: number;
   reasoningTokens?: number;
+  audioSeconds?: number;
 }
 
 export interface CompletionRequest {

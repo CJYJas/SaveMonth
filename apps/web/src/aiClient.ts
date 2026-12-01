@@ -1,8 +1,10 @@
 import {
+  type CompletionProvenance,
   createProxyProvider,
   type ProxyProviderConfig,
   ROLE_MODEL_CONFIG,
   type RoleRouting,
+  transcribeAudioViaProxy,
 } from "@safemonth/ai";
 
 /**
@@ -48,5 +50,43 @@ export function createBrowserRoleRouting(
       fallback,
       fallbackAllowed: ROLE_MODEL_CONFIG.drafter.fallbackAllowed,
     },
+  };
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i] ?? 0);
+  }
+  return btoa(binary);
+}
+
+/**
+ * Browser-safe audio transcription helper routed through `/api/llm` (`ilmu-asr-v4.2`).
+ */
+export function createBrowserAudioTranscriber(
+  config: Pick<ProxyProviderConfig, "endpoint" | "getToken" | "fetchImpl">,
+) {
+  return async (
+    audio: Blob,
+  ): Promise<{ text: string; provenance?: CompletionProvenance }> => {
+    const buf = await audio.arrayBuffer();
+    const audioBase64 = arrayBufferToBase64(buf);
+    const mime = audio.type || "audio/webm";
+    const ext = mime.includes("wav")
+      ? "wav"
+      : mime.includes("mp4") || mime.includes("m4a")
+        ? "m4a"
+        : "webm";
+    const out = await transcribeAudioViaProxy(config, {
+      audioBase64,
+      mimeType: mime,
+      filename: `voice-input.${ext}`,
+    });
+    return {
+      text: out.text,
+      ...(out.provenance ? { provenance: out.provenance } : {}),
+    };
   };
 }

@@ -31,7 +31,9 @@ export {
   MODEL_CAPABILITIES,
   MODEL_PRICING,
   ROLE_MODEL_CONFIG,
+  UNVERIFIED_MODEL_CAPABILITIES,
   type EstimatedModelPricing,
+  type IlmuModelId,
   type ModelCapabilities,
   type ModelRole,
   type RoleModelSpec,
@@ -44,7 +46,10 @@ export {
 
 export {
   createProxyProvider,
+  transcribeAudioViaProxy,
   type ProxyProviderConfig,
+  type ProxyTranscribeInput,
+  type ProxyTranscribeResult,
 } from "./providers/proxy";
 
 export {
@@ -69,6 +74,7 @@ export {
 export {
   AGENT_PROMPT_VERSION,
   AGENT_SYSTEM_PROMPT,
+  buildAgentSystemPrefix,
 } from "./prompts/agent";
 
 export {
@@ -92,10 +98,13 @@ export {
 } from "./validators/grounding";
 
 export {
+  AgentActionSchema,
   FIX_RED_MONTH_TOOLS,
   runFixRedMonthAgent,
   runWhatIfAgent,
   WHAT_IF_TOOLS,
+  type AgentAction,
+  type AgentToolProtocol,
   type FixRedMonthRequest,
   type FixRedMonthResult,
   type RejectedCandidate,

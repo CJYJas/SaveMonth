@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "eval": "tsx src/run.ts",
+    "probe:ilmu": "tsx src/probeIlmu.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

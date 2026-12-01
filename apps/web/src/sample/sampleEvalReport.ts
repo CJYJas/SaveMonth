@@ -1,5 +1,24 @@
 import evalResults from "../../../../eval/results.json";
 
+export interface BakeOffModelSnapshot {
+  role: string;
+  provider: "ilmu" | "openrouter";
+  model: string;
+  tier: "primary" | "escalation" | "fallback";
+  fixturesTotal: number;
+  passedCount: number;
+  successRate: number;
+  avgLatencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+  estimatedCostUsd: number;
+  pricingAsOfDate: string;
+  pricingEstimated: true;
+  escalatedCount: number;
+  escalationRate: number;
+}
+
 export interface EvalReportSnapshot {
   mode: "live" | "mock";
   runLabel: string;
@@ -38,6 +57,26 @@ export interface EvalReportSnapshot {
     validatorsOff: number;
     validatorsOn: number;
     casesEvaluated: number;
+  };
+  ilmuUsage?: {
+    totalCalls: number;
+    ilmuCalls: number;
+    fallbackCalls: number;
+    escalatedCalls: number;
+    totalInputTokens: number;
+    totalOutputTokens: number;
+    totalReasoningTokens: number;
+    estimatedCostUsd: number;
+    pricingAsOfDate: string;
+    pricingEstimated: boolean;
+    fallbackRate: number;
+    escalationRate: number;
+  };
+  bakeOff?: {
+    mode: "live" | "mock";
+    generatedAt: string;
+    ilmuModels: BakeOffModelSnapshot[];
+    fallbackModels: BakeOffModelSnapshot[];
   };
 }
 

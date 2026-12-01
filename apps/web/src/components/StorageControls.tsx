@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button, Card, Notice } from "./ui";
 
 interface StorageControlsProps {
   storageStatus: "loading" | "empty" | "locked" | "ready" | "error";
@@ -67,57 +68,53 @@ export function StorageControls({
 
   if (storageStatus === "locked") {
     return (
-      <section className="rounded-lg border border-amber-300 bg-white p-5 shadow-xs">
-        <h2 className="text-lg font-semibold text-slate-900">
-          Unlock Local Data
-        </h2>
-        <p className="mt-1 text-sm text-slate-600">
-          Your setup and plans are encrypted on this device. Enter your
-          passphrase to restore them, or clear local data to start over.
-        </p>
+      <Card tone="warning" className="space-y-4">
+        <div>
+          <h2 className="text-lg font-bold text-[var(--sm-ink)]">
+            Unlock Local Data
+          </h2>
+          <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
+            Your setup and plans are encrypted on this device. Enter your
+            passphrase to restore them, or clear local data to start over.
+          </p>
+        </div>
 
-        <form onSubmit={handleUnlock} className="mt-4 flex flex-wrap gap-3">
+        <form onSubmit={handleUnlock} className="flex flex-wrap gap-2.5">
           <input
             type="password"
             aria-label="Passphrase"
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
             placeholder="Enter passphrase"
-            className="min-w-60 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+            className="sm-input min-w-0 flex-1 basis-56"
           />
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
+          <Button type="submit" variant="primary" disabled={busy}>
             Unlock
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="danger"
             disabled={busy}
             onClick={handleClear}
-            className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
           >
             Clear My Data
-          </button>
+          </Button>
         </form>
 
-        {errorMessage && (
-          <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
-            {errorMessage}
-          </p>
-        )}
-      </section>
+        {errorMessage && <Notice tone="error">{errorMessage}</Notice>}
+      </Card>
     );
   }
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-xs">
+    <Card padding="sm" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm text-slate-600">
-          <span className="font-medium text-slate-900">Device Storage: </span>
+        <div className="text-sm text-[var(--sm-ink-muted)]">
+          <span className="font-semibold text-[var(--sm-ink)]">
+            Device Storage:{" "}
+          </span>
           Saved automatically in IndexedDB on this browser.{" "}
-          <span className="font-medium text-slate-800">
+          <span className="font-semibold text-[var(--sm-ink)]">
             {isEncrypted
               ? "Passphrase encryption enabled."
               : "Passphrase encryption is optional."}
@@ -126,30 +123,32 @@ export function StorageControls({
 
         <div className="flex flex-wrap items-center gap-2">
           {isEncrypted && (
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              compact
               disabled={busy}
               onClick={handleDisableEncryption}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               Disable Encryption
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             type="button"
+            variant="danger"
+            compact
             disabled={busy}
             onClick={handleClear}
-            className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
           >
             Clear My Data
-          </button>
+          </Button>
         </div>
       </div>
 
       {!isEncrypted && (
         <form
           onSubmit={handleEnableEncryption}
-          className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3"
+          className="flex flex-wrap items-center gap-2.5 border-t border-[var(--sm-border)] pt-3"
         >
           <input
             type="password"
@@ -157,23 +156,20 @@ export function StorageControls({
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
             placeholder="Optional passphrase to encrypt local data"
-            className="min-w-60 flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            className="sm-input min-w-0 flex-1 basis-56 text-xs"
           />
-          <button
+          <Button
             type="submit"
+            variant="secondary"
+            compact
             disabled={busy || !passphrase.trim()}
-            className="rounded-md bg-slate-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-50"
           >
             Enable Optional Encryption
-          </button>
+          </Button>
         </form>
       )}
 
-      {errorMessage && (
-        <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
-          {errorMessage}
-        </p>
-      )}
-    </section>
+      {errorMessage && <Notice tone="error">{errorMessage}</Notice>}
+    </Card>
   );
 }

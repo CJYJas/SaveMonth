@@ -17,6 +17,7 @@ import {
   SAMPLE_PLAN_B_TEXT,
 } from "../sample/sampleFlow";
 import { ConfirmPlanCard } from "./ConfirmPlanCard";
+import { Button, Card, Mascot, Notice } from "./ui";
 
 export const UPLOAD_PRIVACY_LINE =
   "We store your sign-in details. Plans and screenshots stay on your device; screenshots are sent to our AI provider to be read and are not saved by us.";
@@ -189,41 +190,41 @@ export function PlanImportPanel({
   }
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs">
-      <h2 className="text-lg font-semibold text-slate-900">
-        Import Plan from Screenshot or Text
-      </h2>
-      <p className="mt-1 rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-700">
-        {fallbackEnabled ? FALLBACK_UPLOAD_PRIVACY_LINE : UPLOAD_PRIVACY_LINE}
-      </p>
+    <Card className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold text-[var(--sm-ink)]">
+          Import Plan from Screenshot or Text
+        </h2>
+        <Notice tone="privacy" className="mt-2">
+          {fallbackEnabled ? FALLBACK_UPLOAD_PRIVACY_LINE : UPLOAD_PRIVACY_LINE}
+        </Notice>
+      </div>
 
       {phase.stage === "confirm" ? (
-        <div className="mt-4">
-          <ConfirmPlanCard
-            draft={phase.draft}
-            {...(phase.provenance ? { provenance: phase.provenance } : {})}
-            originalText={pastedText}
-            originalImageUrl={imageUrl}
-            nextId={nextPlanId}
-            onConfirm={(plan) => {
-              onPlanConfirmed(plan);
-              setPhase({ stage: "idle" });
-              setPastedText("");
-              setImageUrl(null);
-            }}
-            onCancelToManual={() => {
-              setPhase({ stage: "idle" });
-              onOpenManualForm("Switched to manual plan form.");
-            }}
-          />
-        </div>
+        <ConfirmPlanCard
+          draft={phase.draft}
+          {...(phase.provenance ? { provenance: phase.provenance } : {})}
+          originalText={pastedText}
+          originalImageUrl={imageUrl}
+          nextId={nextPlanId}
+          onConfirm={(plan) => {
+            onPlanConfirmed(plan);
+            setPhase({ stage: "idle" });
+            setPastedText("");
+            setImageUrl(null);
+          }}
+          onCancelToManual={() => {
+            setPhase({ stage: "idle" });
+            onOpenManualForm("Switched to manual plan form.");
+          }}
+        />
       ) : (
-        <div className="mt-4 space-y-3">
+        <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="import-screenshot"
-                className="block text-sm font-medium text-slate-700"
+                className="block text-sm font-semibold text-[var(--sm-ink)]"
               >
                 Plan Screenshot (optional)
               </label>
@@ -232,14 +233,14 @@ export function PlanImportPanel({
                 type="file"
                 accept="image/*"
                 onChange={handleFileChange}
-                className="mt-1 block w-full text-xs text-slate-700"
+                className="sm-input mt-1.5 block w-full cursor-pointer py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--sm-accent-soft)] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[var(--sm-accent-soft-ink)]"
               />
             </div>
 
             <div>
               <label
                 htmlFor="import-text"
-                className="block text-sm font-medium text-slate-700"
+                className="block text-sm font-semibold text-[var(--sm-ink)]"
               >
                 Or Paste Plan Details (EN / BM)
               </label>
@@ -249,67 +250,78 @@ export function PlanImportPanel({
                 value={pastedText}
                 onChange={(e) => setPastedText(e.target.value)}
                 placeholder="e.g. Atome Phone RM500 x 6 due 15 Dis 2026"
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                className="sm-input mt-1.5 w-full resize-y text-sm"
               />
             </div>
           </div>
 
+          {phase.stage === "reading" && (
+            <div className="flex items-center gap-3 rounded-2xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-4 py-3">
+              <Mascot mood="thinking" size={40} />
+              <div className="flex-1 space-y-1.5">
+                <p className="text-xs font-semibold text-[var(--sm-ink)]">
+                  Reading plan details carefully...
+                </p>
+                <div className="sm-skeleton h-2.5 w-48 rounded-full" />
+              </div>
+            </div>
+          )}
+
           {phase.stage === "question" && (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-4">
-              <p className="text-sm font-medium text-amber-950">
+            <Card tone="warning" padding="sm" className="space-y-3">
+              <p className="text-sm font-semibold text-[var(--sm-ink)]">
                 {phase.question.prompt}
               </p>
               {phase.question.candidates.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2">
                   {phase.question.candidates.map((cand) => (
-                    <button
+                    <Button
                       key={cand}
                       type="button"
+                      variant="secondary"
+                      compact
                       onClick={() => handleAnswerSubmit(cand)}
-                      className="rounded border border-amber-400 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
                     >
                       {cand}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               )}
-              <div className="mt-3 flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <input
                   type="text"
                   value={answerText}
                   onChange={(e) => setAnswerText(e.target.value)}
                   placeholder="Or type the correct value"
-                  className="flex-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
+                  className="sm-input min-w-0 flex-1 basis-48"
                 />
-                <button
+                <Button
                   type="button"
+                  variant="primary"
+                  compact
                   onClick={() => handleAnswerSubmit(answerText)}
-                  className="rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
                 >
                   Submit Answer
-                </button>
+                </Button>
               </div>
-            </div>
+            </Card>
           )}
 
-          {errorBanner && (
-            <p className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
-              {errorBanner}
-            </p>
-          )}
+          {errorBanner && <Notice tone="error">{errorBanner}</Notice>}
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button
               type="button"
+              variant="primary"
               disabled={phase.stage === "reading"}
               onClick={() => void handleExtract()}
-              className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >
               {phase.stage === "reading" ? "Reading Plan..." : "Read Plan with AI"}
-            </button>
+            </Button>
             {mode === "sample" && (
-              <button
+              <Button
                 type="button"
+                variant="soft"
                 disabled={phase.stage === "reading"}
                 onClick={() => {
                   const sampleText =
@@ -319,16 +331,15 @@ export function PlanImportPanel({
                   setPastedText(sampleText);
                   void handleExtract(sampleText);
                 }}
-                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
               >
                 {existingPlans.length === 0
                   ? "Load Sample Plan A"
                   : "Load Sample Plan B"}
-              </button>
+              </Button>
             )}
           </div>
         </div>
       )}
-    </section>
+    </Card>
   );
 }

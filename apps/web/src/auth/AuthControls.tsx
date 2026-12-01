@@ -7,6 +7,7 @@ import {
   useAuth,
   UserButton,
 } from "@clerk/clerk-react";
+import { Button, Card, Notice } from "../components/ui";
 
 export type AppMode = "sample" | "live";
 export type TokenGetter = () => Promise<string | null>;
@@ -48,30 +49,28 @@ function ModeToggle({
   onModeChange: (mode: AppMode) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <button
+    <div
+      className="inline-flex flex-wrap items-center gap-2 rounded-2xl bg-[var(--sm-surface-soft)] p-1.5"
+      role="group"
+      aria-label="Access mode"
+    >
+      <Button
         type="button"
+        compact
+        variant={mode === "sample" ? "primary" : "ghost"}
         onClick={() => onModeChange("sample")}
-        className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-          mode === "sample"
-            ? "bg-slate-900 text-white"
-            : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-        }`}
       >
         Sample mode (no login)
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
+        compact
         disabled={!liveAvailable}
+        variant={mode === "live" && liveAvailable ? "primary" : "ghost"}
         onClick={() => onModeChange("live")}
-        className={`rounded-md px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
-          mode === "live" && liveAvailable
-            ? "bg-slate-900 text-white"
-            : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-        }`}
       >
         Live mode
-      </button>
+      </Button>
     </div>
   );
 }
@@ -90,10 +89,12 @@ export function AuthControls({
   const key = publishableKey?.trim();
   if (!key) {
     return (
-      <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-xs">
+      <Card padding="sm" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="text-sm text-slate-700">
-            <span className="font-medium text-slate-900">Access Mode: </span>
+          <div className="text-sm text-[var(--sm-ink-muted)]">
+            <span className="font-semibold text-[var(--sm-ink)]">
+              Access Mode:{" "}
+            </span>
             Sample mode and all local features work without login.
           </div>
           <ModeToggle
@@ -102,11 +103,11 @@ export function AuthControls({
             onModeChange={onModeChange}
           />
         </div>
-        <p className="mt-2 rounded-md bg-slate-100 px-3 py-2 text-xs text-slate-700">
+        <Notice tone="info">
           Live AI sign-in is not configured (<code>VITE_CLERK_PUBLISHABLE_KEY</code>{" "}
           unset). Local planning and IndexedDB storage continue without login.
-        </p>
-      </section>
+        </Notice>
+      </Card>
     );
   }
 
@@ -115,7 +116,7 @@ export function AuthControls({
       <ClerkTokenBridge
         {...(onTokenGetterChange ? { onTokenGetterChange } : {})}
       />
-      <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-xs">
+      <Card padding="sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <ModeToggle
@@ -123,7 +124,7 @@ export function AuthControls({
               liveAvailable={true}
               onModeChange={onModeChange}
             />
-            <span className="text-xs text-slate-600">
+            <span className="text-xs font-medium text-[var(--sm-ink-muted)]">
               {mode === "sample"
                 ? "Sample mode works without login."
                 : "Sign in with Clerk for live AI quota."}
@@ -133,12 +134,9 @@ export function AuthControls({
           <div className="flex items-center gap-2">
             <SignedOut>
               <SignInButton mode="modal">
-                <button
-                  type="button"
-                  className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
-                >
+                <Button type="button" variant="secondary" compact>
                   Sign in
-                </button>
+                </Button>
               </SignInButton>
             </SignedOut>
             <SignedIn>
@@ -146,7 +144,7 @@ export function AuthControls({
             </SignedIn>
           </div>
         </div>
-      </section>
+      </Card>
     </ClerkProvider>
   );
 }

@@ -7,6 +7,7 @@ import type {
   ReaderFieldKey,
 } from "@safemonth/ai";
 import { ProvenanceBadge } from "./ProvenanceBadge";
+import { Button, Card, Notice } from "./ui";
 import {
   acceptFlaggedField,
   canConfirmPlan,
@@ -120,45 +121,47 @@ export function ConfirmPlanCard({
   }
 
   return (
-    <div className="rounded-lg border border-slate-300 bg-white p-5 shadow-xs">
+    <Card tone="soft" radius="xl" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-base font-semibold text-slate-900">
+          <h3 className="text-base font-bold text-[var(--sm-ink)]">
             Confirm Extracted Plan
           </h3>
           <ProvenanceBadge provenance={provenance} />
         </div>
-        <span className="text-xs text-slate-600">
+        <span className="text-xs text-[var(--sm-ink-muted)]">
           Every extracted plan requires explicit confirmation before entering
           your schedule.
         </span>
       </div>
 
       {draft.arithmeticErrors.length > 0 && (
-        <div className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+        <Notice tone="error">
           Arithmetic mismatch detected: {draft.arithmeticErrors.join("; ")}.
-        </div>
+        </Notice>
       )}
 
-      <div className="mt-4 grid gap-6 md:grid-cols-2">
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-4">
-          <h4 className="text-sm font-semibold text-slate-800">
+      <div className="grid gap-5 md:grid-cols-2">
+        <div className="rounded-2xl border border-[var(--sm-border)] bg-[var(--sm-surface)] p-4">
+          <h4 className="text-sm font-bold text-[var(--sm-ink)]">
             Original Input
           </h4>
           {originalImageUrl && (
             <img
               src={originalImageUrl}
               alt="Uploaded plan screenshot"
-              className="mt-3 max-h-64 w-full rounded border border-slate-200 object-contain bg-white"
+              className="mt-3 max-h-64 w-full rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] object-contain"
             />
           )}
           {originalText.trim() && (
-            <pre className="mt-3 whitespace-pre-wrap rounded border border-slate-200 bg-white p-3 text-xs text-slate-700">
+            <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] p-3 text-xs text-[var(--sm-ink)]">
               {originalText}
             </pre>
           )}
-          <div className="mt-3 space-y-1 text-xs text-slate-600">
-            <p className="font-medium text-slate-700">Source snippets read:</p>
+          <div className="mt-3 space-y-1 text-xs text-[var(--sm-ink-muted)]">
+            <p className="font-semibold text-[var(--sm-ink)]">
+              Source snippets read:
+            </p>
             {EDITABLE_FIELD_META.map(({ key, label }) => (
               <div key={key}>
                 <span className="font-medium">{label}: </span>
@@ -169,7 +172,7 @@ export function ConfirmPlanCard({
         </div>
 
         <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-slate-800">
+          <h4 className="text-sm font-bold text-[var(--sm-ink)]">
             Extracted Values
           </h4>
 
@@ -183,25 +186,25 @@ export function ConfirmPlanCard({
             return (
               <div
                 key={key}
-                className={`rounded-md border p-3 ${
+                className={`rounded-2xl border p-3.5 ${
                   isFlagged && !isResolved
-                    ? "border-amber-400 bg-amber-50/70"
-                    : "border-slate-200 bg-white"
+                    ? "border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)]/65"
+                    : "border-[var(--sm-border)] bg-[var(--sm-surface)]"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor={`confirm-${key}`}
-                    className="text-xs font-semibold text-slate-800"
+                    className="text-xs font-bold text-[var(--sm-ink)]"
                   >
                     {label}
                   </label>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-500">
+                    <span className="sm-num text-xs text-[var(--sm-ink-muted)]">
                       Confidence: {formatConfidence(confidence)}
                     </span>
                     {isFlagged && (
-                      <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
+                      <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
                         Flagged
                       </span>
                     )}
@@ -219,25 +222,26 @@ export function ConfirmPlanCard({
                     );
                     setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
                   }}
-                  className="mt-1.5 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                  className="sm-input mt-2 w-full"
                 />
 
                 {assumptions && assumptions.length > 0 && (
-                  <p className="mt-1 text-xs text-amber-800">
+                  <p className="mt-1.5 text-xs font-medium text-[var(--sm-amber-ink)]">
                     Assumption: {assumptions.join(", ")}
                   </p>
                 )}
 
                 {fieldErrors[key] && (
-                  <p className="mt-1 text-xs text-red-600">
+                  <p className="mt-1.5 text-xs font-medium text-[var(--sm-red-ink)]">
                     {fieldErrors[key]}
                   </p>
                 )}
 
                 {isFlagged && !state.editedFields.has(key) && (
-                  <label className="mt-2 flex items-center gap-2 text-xs text-slate-700">
+                  <label className="mt-2.5 flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl bg-[var(--sm-surface)]/80 px-2.5 py-1.5 text-xs font-medium text-[var(--sm-ink)]">
                     <input
                       type="checkbox"
+                      className="h-4 w-4 accent-[var(--sm-accent)]"
                       checked={state.acceptedFields.has(key)}
                       onChange={(e) =>
                         setState((prev) =>
@@ -257,23 +261,24 @@ export function ConfirmPlanCard({
             return (
               <div
                 key={key}
-                className={`rounded-md border p-3 ${
+                className={`rounded-2xl border p-3.5 ${
                   !isResolved
-                    ? "border-amber-400 bg-amber-50/70"
-                    : "border-slate-200 bg-white"
+                    ? "border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)]/65"
+                    : "border-[var(--sm-border)] bg-[var(--sm-surface)]"
                 }`}
               >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-800">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-[var(--sm-ink)]">
                     {label}: {value}
                   </span>
-                  <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
+                  <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
                     Flagged
                   </span>
                 </div>
-                <label className="mt-2 flex items-center gap-2 text-xs text-slate-700">
+                <label className="mt-2.5 flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl bg-[var(--sm-surface)]/80 px-2.5 py-1.5 text-xs font-medium text-[var(--sm-ink)]">
                   <input
                     type="checkbox"
+                    className="h-4 w-4 accent-[var(--sm-accent)]"
                     checked={isResolved}
                     onChange={(e) =>
                       setState((prev) =>
@@ -289,36 +294,29 @@ export function ConfirmPlanCard({
         </div>
       </div>
 
-      {submitError && (
-        <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
-          {submitError}
-        </p>
-      )}
+      {submitError && <Notice tone="error">{submitError}</Notice>}
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
-        <span className="text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sm-border)] pt-3">
+        <span className="text-xs font-medium text-[var(--sm-ink-muted)]">
           {unresolved.length > 0
             ? `${unresolved.length} flagged field(s) must be edited or accepted before confirming.`
             : "Ready to add to your confirmed plans."}
         </span>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onCancelToManual}
-            className="rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="secondary" compact onClick={onCancelToManual}>
             Enter Manually Instead
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="primary"
+            compact
             disabled={!confirmAllowed}
             onClick={handleConfirm}
-            className="rounded-md bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Confirm &amp; Add Plan
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </Card>
   );
 }

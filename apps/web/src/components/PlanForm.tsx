@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Plan } from "@safemonth/core";
 import { formatSenToRM } from "../format";
 import { parsePlanForm, type PlanFormFields } from "../manualForm";
+import { Button, Card, Mascot, Notice } from "./ui";
 
 interface PlanFormProps {
   plans: readonly Plan[];
@@ -60,11 +61,11 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
   }
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-xs">
-      <h2 className="text-lg font-semibold text-slate-900">
+    <Card>
+      <h2 className="text-lg font-bold text-[var(--sm-ink)]">
         2. Instalment & BNPL Plans
       </h2>
-      <p className="mt-1 text-sm text-slate-600">
+      <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
         Add each active instalment or BNPL plan.
       </p>
 
@@ -73,7 +74,7 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
           <div>
             <label
               htmlFor="plan-name"
-              className="block text-sm font-medium text-slate-700"
+              className="block text-sm font-semibold text-[var(--sm-ink)]"
             >
               Plan Name
             </label>
@@ -83,17 +84,19 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
               value={fields.name}
               onChange={(e) => updateField("name", e.target.value)}
               placeholder="e.g. Sample phone plan"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+              className="sm-input mt-1.5 w-full"
             />
             {errors.name && (
-              <p className="mt-1 text-xs text-red-600">{errors.name}</p>
+              <p className="mt-1 text-xs font-medium text-[var(--sm-red-ink)]">
+                {errors.name}
+              </p>
             )}
           </div>
 
           <div>
             <label
               htmlFor="plan-monthly"
-              className="block text-sm font-medium text-slate-700"
+              className="block text-sm font-semibold text-[var(--sm-ink)]"
             >
               Monthly Amount (RM)
             </label>
@@ -103,10 +106,10 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
               value={fields.monthlyAmount}
               onChange={(e) => updateField("monthlyAmount", e.target.value)}
               placeholder="e.g. 600 or RM600"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+              className="sm-input mt-1.5 w-full"
             />
             {errors.monthlyAmount && (
-              <p className="mt-1 text-xs text-red-600">
+              <p className="mt-1 text-xs font-medium text-[var(--sm-red-ink)]">
                 {errors.monthlyAmount}
               </p>
             )}
@@ -115,7 +118,7 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
           <div>
             <label
               htmlFor="plan-instalments"
-              className="block text-sm font-medium text-slate-700"
+              className="block text-sm font-semibold text-[var(--sm-ink)]"
             >
               Remaining Instalments
             </label>
@@ -127,10 +130,10 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
                 updateField("remainingInstalments", e.target.value)
               }
               placeholder="e.g. 4"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+              className="sm-input mt-1.5 w-full"
             />
             {errors.remainingInstalments && (
-              <p className="mt-1 text-xs text-red-600">
+              <p className="mt-1 text-xs font-medium text-[var(--sm-red-ink)]">
                 {errors.remainingInstalments}
               </p>
             )}
@@ -139,7 +142,7 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
           <div>
             <label
               htmlFor="plan-due"
-              className="block text-sm font-medium text-slate-700"
+              className="block text-sm font-semibold text-[var(--sm-ink)]"
             >
               First Due Month
             </label>
@@ -149,10 +152,10 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
               value={fields.firstDueMonth}
               onChange={(e) => updateField("firstDueMonth", e.target.value)}
               placeholder="e.g. 2026-12"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+              className="sm-input mt-1.5 w-full"
             />
             {errors.firstDueMonth && (
-              <p className="mt-1 text-xs text-red-600">
+              <p className="mt-1 text-xs font-medium text-[var(--sm-red-ink)]">
                 {errors.firstDueMonth}
               </p>
             )}
@@ -160,46 +163,54 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
         </div>
 
         {dateNotice && (
-          <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <Notice tone="warning" className="mt-4">
             {dateNotice}
-          </p>
+          </Notice>
         )}
 
         <div className="mt-4">
-          <button
-            type="submit"
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-          >
+          <Button type="submit" variant="primary">
             Add Plan
-          </button>
+          </Button>
         </div>
       </form>
 
-      {plans.length > 0 && (
-        <ul className="mt-5 divide-y divide-slate-200 border-t border-slate-200 pt-2">
+      {plans.length === 0 ? (
+        <div className="mt-5 flex items-center gap-3 rounded-2xl border border-dashed border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] px-4 py-3.5">
+          <Mascot mood="resting" size={42} />
+          <p className="text-xs leading-relaxed text-[var(--sm-ink-muted)]">
+            No instalment plans added yet. Add one above or import a screenshot
+            to factor it into your 12-month cushion.
+          </p>
+        </div>
+      ) : (
+        <ul className="mt-5 space-y-2 border-t border-[var(--sm-border)] pt-4">
           {plans.map((plan) => (
             <li
               key={plan.id}
-              className="flex items-center justify-between py-2.5 text-sm"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3.5 py-2.5 text-sm"
             >
-              <div>
-                <span className="font-medium text-slate-900">{plan.name}</span>
-                <span className="ml-2 text-slate-600">
+              <div className="min-w-0">
+                <span className="font-semibold text-[var(--sm-ink)]">
+                  {plan.name}
+                </span>
+                <span className="sm-num ml-2 text-xs text-[var(--sm-ink-muted)]">
                   {formatSenToRM(plan.monthlyAmountSen)} ×{" "}
                   {plan.remainingInstalments} from {plan.firstDueMonth}
                 </span>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="danger"
+                compact
                 onClick={() => onRemovePlan(plan.id)}
-                className="text-xs font-medium text-red-600 hover:text-red-800"
               >
                 Remove
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
       )}
-    </div>
+    </Card>
   );
 }

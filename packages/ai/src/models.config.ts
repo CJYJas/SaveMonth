@@ -36,34 +36,42 @@ export interface EstimatedModelPricing {
 /** Date of the estimated pricing table below; update after probing/billing checks. */
 export const ESTIMATED_PRICE_TABLE_DATE = "2026-11-30";
 
+/** Baseline unverified flags (all false) used prior to probe verification. */
+export const UNVERIFIED_MODEL_CAPABILITIES: ModelCapabilities = {
+  image: false,
+  jsonMode: false,
+  toolCalling: false,
+  temperature: false,
+};
+
 /**
- * Per-model capability flags. Every candidate model defaults to `false`
- * until `pnpm probe:ilmu` verifies actual behaviour.
+ * Per-model capability flags. Defaulted to `false` prior to probing;
+ * populated from verified live `pnpm probe:ilmu` results (2026-11-30).
  */
 export const MODEL_CAPABILITIES: Record<IlmuModelId, ModelCapabilities> = {
   "ilmu-vision-v1.3": {
-    image: false,
-    jsonMode: false,
+    image: true,
+    jsonMode: true,
     toolCalling: false,
-    temperature: false,
+    temperature: true,
   },
   "ilmu-glm-5.3-flash": {
     image: false,
-    jsonMode: false,
-    toolCalling: false,
-    temperature: false,
+    jsonMode: true,
+    toolCalling: true,
+    temperature: true,
   },
   "ilmu-glm-5.3": {
     image: false,
-    jsonMode: false,
-    toolCalling: false,
-    temperature: false,
+    jsonMode: true,
+    toolCalling: true,
+    temperature: true,
   },
   "ilmu-mini-v3.3": {
     image: false,
-    jsonMode: false,
-    toolCalling: false,
-    temperature: false,
+    jsonMode: true,
+    toolCalling: true,
+    temperature: true,
   },
   "ilmu-asr-v4.2": {
     image: false,

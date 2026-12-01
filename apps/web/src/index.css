@@ -1,1 +1,201 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  --sm-bg: #faf7f2;
+  --sm-bg-accent: #f1ece2;
+  --sm-surface: #ffffff;
+  --sm-surface-soft: #f5f0e8;
+  --sm-surface-hover: #efe9de;
+  --sm-border: #e4ddd0;
+  --sm-border-strong: #cfc5b4;
+
+  --sm-ink: #1e2430;
+  --sm-ink-muted: #525a69;
+  --sm-ink-subtle: #667085;
+
+  --sm-accent: #0f766e;
+  --sm-accent-hover: #115e59;
+  --sm-accent-ink: #ffffff;
+  --sm-accent-soft: #e6f7f5;
+  --sm-accent-soft-ink: #134e4a;
+  --sm-accent-border: #99e2d8;
+
+  --sm-ai-bg: #eef2ff;
+  --sm-ai-ink: #3730a3;
+  --sm-ai-border: #c7d2fe;
+
+  --sm-green-bg: #ecfdf5;
+  --sm-green-ink: #065f46;
+  --sm-green-border: #a7f3d0;
+
+  --sm-amber-bg: #fffbeb;
+  --sm-amber-ink: #92400e;
+  --sm-amber-border: #fde68a;
+
+  --sm-red-bg: #fff1f2;
+  --sm-red-ink: #9f1239;
+  --sm-red-border: #fecdd3;
+
+  --sm-shadow-card: 0 2px 10px -2px rgba(30, 36, 48, 0.06), 0 1px 3px rgba(30, 36, 48, 0.04);
+  --sm-shadow-hero: 0 8px 24px -6px rgba(15, 118, 110, 0.12), 0 2px 6px rgba(30, 36, 48, 0.05);
+
+  --sm-font-sans: ui-sans-serif, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sm-bg: #13161e;
+    --sm-bg-accent: #1a1e29;
+    --sm-surface: #1b202b;
+    --sm-surface-soft: #232937;
+    --sm-surface-hover: #2b3243;
+    --sm-border: #2e3547;
+    --sm-border-strong: #414b63;
+
+    --sm-ink: #f3f4f6;
+    --sm-ink-muted: #b8c0cf;
+    --sm-ink-subtle: #98a2b3;
+
+    --sm-accent: #2dd4bf;
+    --sm-accent-hover: #14b8a6;
+    --sm-accent-ink: #072623;
+    --sm-accent-soft: #102e2b;
+    --sm-accent-soft-ink: #99f6e4;
+    --sm-accent-border: #1d5c55;
+
+    --sm-ai-bg: #1e2342;
+    --sm-ai-ink: #c7d2fe;
+    --sm-ai-border: #37407a;
+
+    --sm-green-bg: #0c2b21;
+    --sm-green-ink: #6ee7b7;
+    --sm-green-border: #17624b;
+
+    --sm-amber-bg: #2c200b;
+    --sm-amber-ink: #fcd34d;
+    --sm-amber-border: #785314;
+
+    --sm-red-bg: #31121c;
+    --sm-red-ink: #fda4af;
+    --sm-red-border: #7f2940;
+
+    --sm-shadow-card: 0 4px 14px -4px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.28);
+    --sm-shadow-hero: 0 10px 28px -8px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+  }
+}
+
+html,
+body {
+  background-color: var(--sm-bg);
+  color: var(--sm-ink);
+  font-family: var(--sm-font-sans);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.sm-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.sm-card {
+  background-color: var(--sm-surface);
+  border: 1px solid var(--sm-border);
+  box-shadow: var(--sm-shadow-card);
+}
+
+.sm-input {
+  min-height: 44px;
+  border-radius: 0.75rem;
+  border: 1px solid var(--sm-border-strong);
+  background-color: var(--sm-surface);
+  color: var(--sm-ink);
+  padding: 0.55rem 0.85rem;
+  font-size: 0.9375rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.sm-input::placeholder {
+  color: var(--sm-ink-subtle);
+}
+
+.sm-input:focus {
+  outline: none;
+  border-color: var(--sm-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sm-accent) 22%, transparent);
+}
+
+@keyframes sm-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sm-celebrate-pop {
+  0% {
+    transform: scale(0.97);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sm-green-ink) 30%, transparent);
+  }
+  50% {
+    transform: scale(1.015);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--sm-green-ink) 0%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: var(--sm-shadow-card);
+  }
+}
+
+@keyframes sm-shimmer {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.sm-fade-up {
+  animation: sm-fade-up 200ms ease-out both;
+}
+
+.sm-celebrate {
+  animation: sm-celebrate-pop 520ms ease-out both;
+}
+
+.sm-skeleton {
+  animation: sm-shimmer 1.4s ease-in-out infinite;
+  background-color: var(--sm-surface-soft);
+}
+
+.sm-press {
+  transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+
+.sm-press:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .sm-press:active:not(:disabled),
+  .sm-fade-up,
+  .sm-celebrate {
+    transform: none !important;
+  }
+}

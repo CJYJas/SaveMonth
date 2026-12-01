@@ -100,3 +100,75 @@ export function createProxyProvider(config: ProxyProviderConfig): Provider {
     },
   };
 }
+
+export interface ProxyTranscribeInput {
+  audioBase64: string;
+  mimeType?: string;
+  filename?: string;
+  language?: string;
+}
+
+export interface ProxyTranscribeResult {
+  text: string;
+  usage?: TokenUsage;
+  provenance?: CompletionProvenance;
+}
+
+/**
+ * Browser-safe audio transcription helper forwarding `role: "transcribe"` to `/api/llm`.
+ * Enforces Clerk auth + quota on the proxy and never falls back to OpenRouter.
+ */
+export async function transcribeAudioViaProxy(
+  config: Pick<ProxyProviderConfig, "endpoint" | "getToken" | "fetchImpl">,
+  input: ProxyTranscribeInput,
+): Promise<ProxyTranscribeResult> {
+  const token = await config.getToken();
+  if (!token) {
+    throw new Error("not_authenticated");
+  }
+
+  const endpoint = config.endpoint ?? "/api/llm";
+  const fetchFn = config.fetchImpl ?? globalThis.fetch;
+  const res = await fetchFn(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      role: "transcribe",
+      audioBase64: input.audioBase64,
+      ...(input.mimeType ? { mimeType: input.mimeType } : {}),
+      ...(input.filename ? { filename: input.filename } : {}),
+      ...(input.language ? { language: input.language } : {}),
+    }),
+  });
+
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!res.ok) {
+    const errCode =
+      typeof payload === "object" &&
+      payload !== null &&
+      typeof (payload as Record<string, unknown>).error === "string"
+        ? ((payload as Record<string, unknown>).error as string)
+        : `proxy_http_${res.status}`;
+    throw new Error(errCode);
+  }
+
+  const rec = (payload ?? {}) as Record<string, unknown>;
+  return {
+    text: typeof rec.text === "string" ? rec.text : "",
+    ...(typeof rec.usage === "object" && rec.usage !== null
+      ? { usage: rec.usage as TokenUsage }
+      : {}),
+    ...(typeof rec.provenance === "object" && rec.provenance !== null
+      ? { provenance: rec.provenance as CompletionProvenance }
+      : {}),
+  };
+}

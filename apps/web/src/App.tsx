@@ -16,7 +16,10 @@ import type {
   MonteCarloWorkerRequest,
   MonteCarloWorkerResponse,
 } from "./workers/montecarlo.worker";
-import { createBrowserRoleRouting } from "./aiClient";
+import {
+  createBrowserAudioTranscriber,
+  createBrowserRoleRouting,
+} from "./aiClient";
 import {
   type AppMode,
   AuthControls,
@@ -30,6 +33,7 @@ import { PlanImportPanel } from "./components/PlanImportPanel";
 import { ScheduleView } from "./components/ScheduleView";
 import { SetupForm } from "./components/SetupForm";
 import { StorageControls } from "./components/StorageControls";
+import { Button, Card, Mascot, Notice } from "./components/ui";
 import { WhatIfPanel } from "./components/WhatIfPanel";
 import { SAMPLE_EVAL_REPORT } from "./sample/sampleEvalReport";
 import {
@@ -83,6 +87,14 @@ export function App() {
             onFallbackEnabled: setFallbackEnabled,
           })
         : null,
+    [tokenGetter],
+  );
+
+  const transcribeAudio = useMemo(
+    () =>
+      tokenGetter
+        ? createBrowserAudioTranscriber({ getToken: tokenGetter })
+        : undefined,
     [tokenGetter],
   );
 
@@ -181,6 +193,22 @@ export function App() {
       ? previewFix.purchase
       : whatIfResult?.simulatedPurchase;
 
+  const recoveredMonths = useMemo(() => {
+    const set = new Set<YearMonth>();
+    if (!previewFix || !displayedSchedule) return set;
+    const before = whatIfResult?.schedule ?? baselineSchedule;
+    if (!before) return set;
+    const beforeRed = new Set(
+      before.months.filter((m) => m.status === "red").map((m) => m.month),
+    );
+    for (const m of displayedSchedule.months) {
+      if (beforeRed.has(m.month) && m.status === "green") {
+        set.add(m.month);
+      }
+    }
+    return set;
+  }, [previewFix, displayedSchedule, whatIfResult, baselineSchedule]);
+
   useEffect(() => {
     if (!setup || typeof Worker === "undefined") {
       setProbabilities(null);
@@ -227,16 +255,28 @@ export function App() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
+    <main className="min-h-screen bg-[var(--sm-bg)] px-3 py-6 text-[var(--sm-ink)] sm:px-6 sm:py-8">
       <div className="mx-auto max-w-4xl space-y-6">
-        <header>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            SafeMonth
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Plans stay on your device. Every figure and status is calculated
-            deterministically.
-          </p>
+        <header className="rounded-3xl border border-[var(--sm-border)] bg-[var(--sm-surface)] p-5 shadow-[var(--sm-shadow-hero)] sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <Mascot mood="happy" size={58} />
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-2xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-3xl">
+                    SafeMonth
+                  </h1>
+                  <span className="rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-accent-soft-ink)]">
+                    Cash-flow buddy
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
+                  Jom check! Plans stay on your device. Every figure and status
+                  is calculated deterministically.
+                </p>
+              </div>
+            </div>
+          </div>
         </header>
 
         <AuthControls
@@ -247,31 +287,21 @@ export function App() {
         />
 
         {mode === "sample" && (
-          <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-xs">
+          <Card tone="accent" radius="xl" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="text-xs text-slate-700">
-                <span className="font-semibold text-slate-900">
+              <div className="max-w-lg text-sm text-[var(--sm-ink)]">
+                <span className="font-bold text-[var(--sm-accent-soft-ink)]">
                   Demo Rehearsal (Offline Sample Mode):{" "}
                 </span>
-                Runs the full flow without login or network calls.
+                <span className="text-xs text-[var(--sm-ink-muted)]">
+                  Runs the full flow without login or network calls.
+                </span>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button
+                <Button
                   type="button"
-                  onClick={() => {
-                    setSetup(SAMPLE_FIXTURE_SETUP);
-                    setWhatIfResult(null);
-                    setFixResult(null);
-                    setPreviewFix(null);
-                    setSolverPreview(null);
-                    void persistState(SAMPLE_FIXTURE_SETUP, plans);
-                  }}
-                  className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
-                >
-                  Load Sample Setup
-                </button>
-                <button
-                  type="button"
+                  variant="primary"
+                  compact
                   onClick={() => {
                     setSetup(SAMPLE_FIXTURE_SETUP);
                     setPlans(SAMPLE_FIXTURE_PLANS);
@@ -281,28 +311,58 @@ export function App() {
                     setSolverPreview(null);
                     void persistState(SAMPLE_FIXTURE_SETUP, SAMPLE_FIXTURE_PLANS);
                   }}
-                  className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-50"
                 >
                   Load Full Fixture F
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="secondary"
+                  compact
+                  onClick={() => {
+                    setSetup(SAMPLE_FIXTURE_SETUP);
+                    setWhatIfResult(null);
+                    setFixResult(null);
+                    setPreviewFix(null);
+                    setSolverPreview(null);
+                    void persistState(SAMPLE_FIXTURE_SETUP, plans);
+                  }}
+                >
+                  Load Sample Setup
+                </Button>
+                <Button
+                  type="button"
+                  variant="soft"
+                  compact
                   onClick={() => setShowEvalSlide((v) => !v)}
-                  className="rounded bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
                 >
                   {showEvalSlide ? "Hide Eval Slide" : "Show Eval Slide"}
-                </button>
+                </Button>
               </div>
             </div>
-          </section>
+          </Card>
         )}
 
         {showEvalSlide && <EvalSummarySlide report={SAMPLE_EVAL_REPORT} />}
 
         {storageStatus === "loading" ? (
-          <section className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-600">
-            Loading local data...
-          </section>
+          <Card className="space-y-3">
+            <div className="flex items-center gap-3">
+              <Mascot mood="resting" size={44} />
+              <div className="space-y-1.5">
+                <p className="text-sm font-semibold text-[var(--sm-ink)]">
+                  Checking your saved local plans...
+                </p>
+                <p className="text-xs text-[var(--sm-ink-muted)]">
+                  Loading local data...
+                </p>
+              </div>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div className="sm-skeleton h-10 rounded-xl" />
+              <div className="sm-skeleton h-10 rounded-xl" />
+              <div className="sm-skeleton h-10 rounded-xl" />
+            </div>
+          </Card>
         ) : (
           <StorageControls
             storageStatus={storageStatus}
@@ -343,11 +403,7 @@ export function App() {
               onOpenManualForm={(reason) => setManualNotice(reason)}
             />
 
-            {manualNotice && (
-              <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900">
-                {manualNotice}
-              </p>
-            )}
+            {manualNotice && <Notice tone="warning">{manualNotice}</Notice>}
 
             <PlanForm
               plans={plans}
@@ -374,6 +430,7 @@ export function App() {
               activeResult={whatIfResult}
               activeSchedule={displayedSchedule}
               fixResult={fixResult}
+              {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
               onResult={(res) => {
                 setWhatIfResult(res);
                 setFixResult(null);
@@ -398,6 +455,7 @@ export function App() {
               plans={plans}
               routing={routing}
               mode={mode}
+              {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
               onPreviewOption={(opt) => setSolverPreview(opt)}
             />
 
@@ -406,12 +464,21 @@ export function App() {
                 schedule={displayedSchedule}
                 probabilities={probabilities}
                 simulating={simulating}
+                recoveredMonths={recoveredMonths}
               />
             ) : (
-              <section className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-                Apply your monthly setup above to see the 12-month cash-flow
-                view.
-              </section>
+              <Card tone="soft" radius="xl" className="border-dashed text-center">
+                <div className="mx-auto flex max-w-md flex-col items-center gap-2.5 py-2">
+                  <Mascot mood="happy" size={52} />
+                  <h2 className="text-base font-bold text-[var(--sm-ink)]">
+                    Your 12-month outlook awaits
+                  </h2>
+                  <p className="text-sm text-[var(--sm-ink-muted)]">
+                    Apply your monthly setup above — or load Sample Fixture F —
+                    to see the 12-month cash-flow view.
+                  </p>
+                </div>
+              </Card>
             )}
 
             <FeesAndDrafterPanel

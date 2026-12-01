@@ -37,4 +37,16 @@ describe("Eval honesty (EvalSummarySlide mock vs live labelling)", () => {
     expect(html).toContain("30 synthetic");
     expect(html).toContain("5 real");
   });
+
+  it("BAKEOFF-03: EvalSummarySlide displays ILMU usage summary and keeps ILMU vs fallback bake-off tables separate", () => {
+    const html = renderToStaticMarkup(
+      createElement(EvalSummarySlide, { report: SAMPLE_EVAL_REPORT }),
+    );
+
+    expect(html).toContain("ILMU Usage Summary");
+    expect(html).toContain("Fallback rate");
+    expect(html).toContain("estimated");
+    expect(html).toContain("Bake-Off: ILMU Models");
+    expect(html).toContain("Bake-Off: OpenRouter Fallback (Separate)");
+  });
 });

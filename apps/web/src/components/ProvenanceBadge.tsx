@@ -15,7 +15,7 @@ export function ProvenanceBadge({ provenance }: ProvenanceBadgeProps) {
 
   if (provenance.fellBack) {
     return (
-      <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+      <span className="inline-flex items-center rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
         Served by fallback ({provenance.provider} / {provenance.model})
       </span>
     );
@@ -23,7 +23,7 @@ export function ProvenanceBadge({ provenance }: ProvenanceBadgeProps) {
 
   if (provenance.provider === "ilmu") {
     return (
-      <span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-900">
+      <span className="inline-flex items-center rounded-full border border-[var(--sm-ai-border)] bg-[var(--sm-ai-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-ai-ink)]">
         Served by ILMU ({provenance.model}
         {provenance.escalated ? " • escalated" : ""})
       </span>
@@ -31,7 +31,7 @@ export function ProvenanceBadge({ provenance }: ProvenanceBadgeProps) {
   }
 
   return (
-    <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-800">
+    <span className="inline-flex items-center rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-ink-muted)]">
       Served by {provenance.provider} ({provenance.model})
     </span>
   );
