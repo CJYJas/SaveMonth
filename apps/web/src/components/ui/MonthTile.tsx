@@ -1,4 +1,5 @@
 import type { MonthStatus, YearMonth } from "@safemonth/core";
+import { Button } from "./Button";
 import { StatusBadge } from "./StatusBadge";
 
 interface MonthTileProps {
@@ -9,6 +10,7 @@ interface MonthTileProps {
   pGreenText?: string;
   celebrate?: boolean;
   index?: number;
+  onFixIt?: () => void;
 }
 
 const TILE_ACCENT: Record<MonthStatus, string> = {
@@ -26,11 +28,12 @@ export function MonthTile({
   pGreenText,
   celebrate = false,
   index = 0,
+  onFixIt,
 }: MonthTileProps) {
   return (
     <article
       style={{ animationDelay: `${Math.min(index * 20, 180)}ms` }}
-      className={`sm-fade-up flex min-w-[184px] snap-start flex-col justify-between gap-2.5 rounded-2xl border p-3.5 shadow-xs sm:min-w-0 ${
+      className={`sm-fade-up flex flex-col justify-between gap-2.5 rounded-2xl border p-4 shadow-xs ${
         TILE_ACCENT[status]
       } ${celebrate ? "sm-celebrate" : ""}`}
     >
@@ -65,9 +68,16 @@ export function MonthTile({
       </dl>
 
       {status === "red" && (
-        <p className="rounded-lg bg-[var(--sm-surface)]/80 px-2 py-1 text-[11px] font-medium text-[var(--sm-red-ink)]">
-          Needs a breather — try Fix it
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <p className="rounded-lg bg-[var(--sm-surface)]/80 px-2 py-1 text-[11px] font-medium text-[var(--sm-red-ink)]">
+            Shortfall month
+          </p>
+          {onFixIt && (
+            <Button type="button" variant="primary" compact onClick={onFixIt}>
+              Fix it
+            </Button>
+          )}
+        </div>
       )}
     </article>
   );

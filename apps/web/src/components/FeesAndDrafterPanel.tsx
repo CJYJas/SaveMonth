@@ -124,11 +124,11 @@ export function FeesAndDrafterPanel({
   }
 
   return (
-    <Card radius="xl" className="space-y-6">
-      <div className="space-y-3">
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+      <Card radius="xl" className="space-y-3">
         <div>
           <h2 className="text-lg font-bold text-[var(--sm-ink)]">
-            Terms Fee Flags &amp; Restructuring Drafter
+            Terms Fee Flags
           </h2>
           <p className="mt-1 text-xs text-[var(--sm-ink-muted)]">
             Checks prove the text exists, not that the model understood it.
@@ -137,11 +137,11 @@ export function FeesAndDrafterPanel({
 
         <div className="space-y-2.5">
           <textarea
-            rows={3}
+            rows={4}
             aria-label="Terms and conditions text"
             value={termsText}
             onChange={(e) => setTermsText(e.target.value)}
-            className="sm-input w-full resize-y text-xs"
+            className="sm-input w-full resize-y"
           />
           <Button
             type="button"
@@ -194,11 +194,11 @@ export function FeesAndDrafterPanel({
             )}
           </div>
         )}
-      </div>
+      </Card>
 
-      <div className="space-y-3 border-t border-[var(--sm-border)] pt-5">
+      <Card radius="xl" className="space-y-3">
         <div>
-          <h3 className="text-base font-bold text-[var(--sm-ink)]">
+          <h3 className="text-lg font-bold text-[var(--sm-ink)]">
             Hardship / Restructuring Request Drafter
           </h3>
           <p className="mt-1 text-xs text-[var(--sm-ink-muted)]">
@@ -213,7 +213,7 @@ export function FeesAndDrafterPanel({
             value={issuer}
             onChange={(e) => setIssuer(e.target.value)}
             placeholder="Issuer name (optional)"
-            className="sm-input min-w-0 flex-1 basis-48 text-xs"
+            className="sm-input min-w-0 flex-1 basis-48"
           />
           <Button
             type="button"
@@ -246,7 +246,7 @@ export function FeesAndDrafterPanel({
             setCopiedNotice(false);
           }}
           placeholder="Your grounded draft will appear here for editing..."
-          className="sm-input w-full resize-y text-xs leading-relaxed"
+          className="sm-input w-full resize-y leading-relaxed"
         />
 
         <div className="flex flex-wrap items-center gap-3">
@@ -265,7 +265,7 @@ export function FeesAndDrafterPanel({
             </span>
           )}
         </div>
-      </div>
-    </Card>
+      </Card>
+    </div>
   );
 }

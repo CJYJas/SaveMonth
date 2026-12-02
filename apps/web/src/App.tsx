@@ -25,17 +25,19 @@ import {
   AuthControls,
   type TokenGetter,
 } from "./auth/AuthControls";
-import { ConstraintSolverPanel } from "./components/ConstraintSolverPanel";
-import { EvalSummarySlide } from "./components/EvalSummarySlide";
-import { FeesAndDrafterPanel } from "./components/FeesAndDrafterPanel";
-import { nextPlanId, PlanForm } from "./components/PlanForm";
-import { PlanImportPanel } from "./components/PlanImportPanel";
-import { ScheduleView } from "./components/ScheduleView";
-import { SetupForm } from "./components/SetupForm";
+import {
+  AppShell,
+  type AppTab,
+  type ProxyReachability,
+} from "./components/layout/AppShell";
+import { nextPlanId } from "./components/PlanForm";
 import { StorageControls } from "./components/StorageControls";
-import { Button, Card, Mascot, Notice } from "./components/ui";
-import { WhatIfPanel } from "./components/WhatIfPanel";
-import { SAMPLE_EVAL_REPORT } from "./sample/sampleEvalReport";
+import { Button, Card, Mascot } from "./components/ui";
+import { AdvisorView } from "./components/views/AdvisorView";
+import { DashboardView } from "./components/views/DashboardView";
+import { PlansView } from "./components/views/PlansView";
+import { SettingsView } from "./components/views/SettingsView";
+import { ToolsView } from "./components/views/ToolsView";
 import {
   SAMPLE_FIXTURE_PLANS,
   SAMPLE_FIXTURE_SETUP,
@@ -44,11 +46,29 @@ import {
   createLocalStorage,
   type LocalStorageService,
 } from "./storage/localStore";
+import {
+  applyTheme,
+  resolveInitialTheme,
+  setThemePreference,
+  type ThemeMode,
+} from "./theme";
 
 export function App() {
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
-  const [mode, setMode] = useState<AppMode>(publishableKey ? "live" : "sample");
+  const devBypassAuth =
+    import.meta.env.DEV && import.meta.env.VITE_DEV_BYPASS_AUTH === "true";
+
+  const [mode, setMode] = useState<AppMode>(
+    publishableKey || devBypassAuth ? "live" : "sample",
+  );
   const [tokenGetter, setTokenGetter] = useState<TokenGetter | null>(null);
+  const [proxyStatus, setProxyStatus] = useState<ProxyReachability>(
+    publishableKey || devBypassAuth ? "checking" : "sample",
+  );
+  const [theme, setTheme] = useState<ThemeMode>(() => resolveInitialTheme());
+  const [activeTab, setActiveTab] = useState<AppTab>("overview");
+  const [pendingAutoFix, setPendingAutoFix] = useState(false);
+
   const [fallbackEnabled, setFallbackEnabled] = useState(false);
   const [manualNotice, setManualNotice] = useState<string | null>(null);
   const storageRef = useRef<LocalStorageService | null>(null);
@@ -78,6 +98,35 @@ export function App() {
   const [simulating, setSimulating] = useState(false);
   const workerRef = useRef<Worker | null>(null);
   const workerSeqRef = useRef(0);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (mode !== "live") {
+      setProxyStatus("sample");
+      return;
+    }
+    let cancelled = false;
+    setProxyStatus("checking");
+    void fetch("/api/llm?health=1", { method: "GET" })
+      .then((res) => {
+        if (!cancelled) {
+          setProxyStatus(
+            res.ok || res.status === 405 ? "connected" : "unreachable",
+          );
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setProxyStatus("unreachable");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
 
   const routing = useMemo(
     () =>
@@ -177,6 +226,33 @@ export function App() {
     setStorageError(null);
   }
 
+  function handleLoadSampleSetup() {
+    setSetup(SAMPLE_FIXTURE_SETUP);
+    setWhatIfResult(null);
+    setFixResult(null);
+    setPreviewFix(null);
+    setSolverPreview(null);
+    void persistState(SAMPLE_FIXTURE_SETUP, plans);
+    setActiveTab("overview");
+  }
+
+  function handleLoadSampleFixture() {
+    setSetup(SAMPLE_FIXTURE_SETUP);
+    setPlans(SAMPLE_FIXTURE_PLANS);
+    setWhatIfResult(null);
+    setFixResult(null);
+    setPreviewFix(null);
+    setSolverPreview(null);
+    void persistState(SAMPLE_FIXTURE_SETUP, SAMPLE_FIXTURE_PLANS);
+    setActiveTab("overview");
+  }
+
+  function handleToggleTheme() {
+    const next: ThemeMode = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    setThemePreference(next);
+  }
+
   const baselineSchedule = setup ? buildSchedule(setup, plans) : null;
   const displayedSchedule = solverPreview
     ? solverPreview.schedule
@@ -254,145 +330,122 @@ export function App() {
     };
   }, []);
 
-  return (
-    <main className="min-h-screen bg-[var(--sm-bg)] px-3 py-6 text-[var(--sm-ink)] sm:px-6 sm:py-8">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <header className="rounded-3xl border border-[var(--sm-border)] bg-[var(--sm-surface)] p-5 shadow-[var(--sm-shadow-hero)] sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <Mascot mood="happy" size={58} />
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-2xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-3xl">
-                    SafeMonth
-                  </h1>
-                  <span className="rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-accent-soft-ink)]">
-                    Cash-flow buddy
-                  </span>
-                </div>
-                <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
-                  Jom check! Plans stay on your device. Every figure and status
-                  is calculated deterministically.
-                </p>
-              </div>
-            </div>
-          </div>
-        </header>
+  const redCount =
+    displayedSchedule?.months.filter((m) => m.status === "red").length ?? 0;
 
+  const navBadges: Partial<Record<AppTab, string>> = {
+    ...(redCount > 0 ? { overview: `${redCount} red` } : {}),
+    ...(plans.length > 0 ? { plans: String(plans.length) } : {}),
+  };
+
+  const sidebarFooter =
+    mode === "sample" ? (
+      <Card tone="accent" padding="sm" className="space-y-2.5">
+        <p className="text-xs font-bold text-[var(--sm-accent-soft-ink)]">
+          Quick Demo Safety Net
+        </p>
+        <p className="text-[11px] leading-relaxed text-[var(--sm-ink-muted)]">
+          Sample mode runs offline without login or API keys.
+        </p>
+        <Button
+          type="button"
+          variant="primary"
+          compact
+          className="w-full"
+          onClick={handleLoadSampleFixture}
+        >
+          Load Full Fixture F
+        </Button>
+      </Card>
+    ) : undefined;
+
+  return (
+    <AppShell
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      theme={theme}
+      onToggleTheme={handleToggleTheme}
+      mode={mode}
+      proxyStatus={proxyStatus}
+      badges={navBadges}
+      sidebarFooter={sidebarFooter}
+      headerAuth={
         <AuthControls
+          variant="header"
           publishableKey={publishableKey}
+          devBypassAuth={devBypassAuth}
           mode={mode}
           onModeChange={setMode}
           onTokenGetterChange={(getter) => setTokenGetter(() => getter)}
         />
-
-        {mode === "sample" && (
-          <Card tone="accent" radius="xl" className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="max-w-lg text-sm text-[var(--sm-ink)]">
-                <span className="font-bold text-[var(--sm-accent-soft-ink)]">
-                  Demo Rehearsal (Offline Sample Mode):{" "}
-                </span>
-                <span className="text-xs text-[var(--sm-ink-muted)]">
-                  Runs the full flow without login or network calls.
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="primary"
-                  compact
-                  onClick={() => {
-                    setSetup(SAMPLE_FIXTURE_SETUP);
-                    setPlans(SAMPLE_FIXTURE_PLANS);
-                    setWhatIfResult(null);
-                    setFixResult(null);
-                    setPreviewFix(null);
-                    setSolverPreview(null);
-                    void persistState(SAMPLE_FIXTURE_SETUP, SAMPLE_FIXTURE_PLANS);
-                  }}
-                >
-                  Load Full Fixture F
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  compact
-                  onClick={() => {
-                    setSetup(SAMPLE_FIXTURE_SETUP);
-                    setWhatIfResult(null);
-                    setFixResult(null);
-                    setPreviewFix(null);
-                    setSolverPreview(null);
-                    void persistState(SAMPLE_FIXTURE_SETUP, plans);
-                  }}
-                >
-                  Load Sample Setup
-                </Button>
-                <Button
-                  type="button"
-                  variant="soft"
-                  compact
-                  onClick={() => setShowEvalSlide((v) => !v)}
-                >
-                  {showEvalSlide ? "Hide Eval Slide" : "Show Eval Slide"}
-                </Button>
-              </div>
+      }
+    >
+      {storageStatus === "loading" ? (
+        <Card className="space-y-3">
+          <div className="flex items-center gap-3">
+            <Mascot mood="resting" size={44} />
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold text-[var(--sm-ink)]">
+                Checking your saved local plans...
+              </p>
+              <p className="text-xs text-[var(--sm-ink-muted)]">
+                Loading local data...
+              </p>
             </div>
-          </Card>
-        )}
-
-        {showEvalSlide && <EvalSummarySlide report={SAMPLE_EVAL_REPORT} />}
-
-        {storageStatus === "loading" ? (
-          <Card className="space-y-3">
-            <div className="flex items-center gap-3">
-              <Mascot mood="resting" size={44} />
-              <div className="space-y-1.5">
-                <p className="text-sm font-semibold text-[var(--sm-ink)]">
-                  Checking your saved local plans...
-                </p>
-                <p className="text-xs text-[var(--sm-ink-muted)]">
-                  Loading local data...
-                </p>
-              </div>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-3">
-              <div className="sm-skeleton h-10 rounded-xl" />
-              <div className="sm-skeleton h-10 rounded-xl" />
-              <div className="sm-skeleton h-10 rounded-xl" />
-            </div>
-          </Card>
-        ) : (
-          <StorageControls
-            storageStatus={storageStatus}
-            isEncrypted={activePassphrase !== null}
-            errorMessage={storageError}
-            onUnlock={handleUnlock}
-            onEnableEncryption={handleEnableEncryption}
-            onDisableEncryption={handleDisableEncryption}
-            onClearData={handleClearData}
-          />
-        )}
-
-        {storageStatus !== "loading" && storageStatus !== "locked" && (
-          <>
-            <SetupForm
-              setup={setup}
-              onApply={(nextSetup) => {
-                setSetup(nextSetup);
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div className="sm-skeleton h-10 rounded-xl" />
+            <div className="sm-skeleton h-10 rounded-xl" />
+            <div className="sm-skeleton h-10 rounded-xl" />
+          </div>
+        </Card>
+      ) : storageStatus === "locked" ? (
+        <StorageControls
+          storageStatus={storageStatus}
+          isEncrypted={activePassphrase !== null}
+          errorMessage={storageError}
+          onUnlock={handleUnlock}
+          onEnableEncryption={handleEnableEncryption}
+          onDisableEncryption={handleDisableEncryption}
+          onClearData={handleClearData}
+        />
+      ) : (
+        <>
+          {activeTab === "overview" && (
+            <DashboardView
+              schedule={displayedSchedule}
+              probabilities={probabilities}
+              simulating={simulating}
+              recoveredMonths={recoveredMonths}
+              hasPreviewActive={Boolean(
+                previewFix || solverPreview || whatIfResult,
+              )}
+              mode={mode}
+              onResetPreview={() => {
                 setWhatIfResult(null);
-                void persistState(nextSetup, plans);
+                setFixResult(null);
+                setPreviewFix(null);
+                setSolverPreview(null);
               }}
+              onFixItMonth={() => {
+                setActiveTab("advisor");
+                setPendingAutoFix(true);
+              }}
+              onOpenSettings={() => setActiveTab("settings")}
+              onOpenPlans={() => setActiveTab("plans")}
+              onLoadSampleFixture={handleLoadSampleFixture}
             />
+          )}
 
-            <PlanImportPanel
+          {activeTab === "plans" && (
+            <PlansView
               setup={setup}
-              existingPlans={plans}
+              plans={plans}
               routing={routing}
               mode={mode}
               fallbackEnabled={fallbackEnabled}
               nextPlanId={nextPlanId(plans)}
+              manualNotice={manualNotice}
               onPlanConfirmed={(plan) => {
                 const nextPlans = [...plans, plan];
                 setPlans(nextPlans);
@@ -401,12 +454,6 @@ export function App() {
                 void persistState(setup, nextPlans);
               }}
               onOpenManualForm={(reason) => setManualNotice(reason)}
-            />
-
-            {manualNotice && <Notice tone="warning">{manualNotice}</Notice>}
-
-            <PlanForm
-              plans={plans}
               onAddPlan={(plan) => {
                 const nextPlans = [...plans, plan];
                 setPlans(nextPlans);
@@ -420,9 +467,12 @@ export function App() {
                 setWhatIfResult(null);
                 void persistState(setup, nextPlans);
               }}
+              {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
             />
+          )}
 
-            <WhatIfPanel
+          {activeTab === "advisor" && (
+            <AdvisorView
               setup={setup}
               plans={plans}
               routing={routing}
@@ -430,7 +480,9 @@ export function App() {
               activeResult={whatIfResult}
               activeSchedule={displayedSchedule}
               fixResult={fixResult}
-              {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
+              pendingAutoFix={pendingAutoFix}
+              hasPreviewApplied={Boolean(previewFix || solverPreview)}
+              onAutoFixConsumed={() => setPendingAutoFix(false)}
               onResult={(res) => {
                 setWhatIfResult(res);
                 setFixResult(null);
@@ -448,48 +500,51 @@ export function App() {
                 setPreviewFix(null);
                 setSolverPreview(null);
               }}
-            />
-
-            <ConstraintSolverPanel
-              setup={setup}
-              plans={plans}
-              routing={routing}
-              mode={mode}
+              onPreviewOption={(opt) => {
+                setPreviewFix(null);
+                setSolverPreview(opt);
+              }}
+              onOpenOverview={() => setActiveTab("overview")}
               {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
-              onPreviewOption={(opt) => setSolverPreview(opt)}
             />
+          )}
 
-            {displayedSchedule ? (
-              <ScheduleView
-                schedule={displayedSchedule}
-                probabilities={probabilities}
-                simulating={simulating}
-                recoveredMonths={recoveredMonths}
-              />
-            ) : (
-              <Card tone="soft" radius="xl" className="border-dashed text-center">
-                <div className="mx-auto flex max-w-md flex-col items-center gap-2.5 py-2">
-                  <Mascot mood="happy" size={52} />
-                  <h2 className="text-base font-bold text-[var(--sm-ink)]">
-                    Your 12-month outlook awaits
-                  </h2>
-                  <p className="text-sm text-[var(--sm-ink-muted)]">
-                    Apply your monthly setup above — or load Sample Fixture F —
-                    to see the 12-month cash-flow view.
-                  </p>
-                </div>
-              </Card>
-            )}
-
-            <FeesAndDrafterPanel
+          {activeTab === "tools" && (
+            <ToolsView
               setup={setup}
               plans={plans}
               routing={routing}
               mode={mode}
             />
-          </>
-        )}
-      </div>
-    </main>
+          )}
+
+          {activeTab === "settings" && (
+            <SettingsView
+              publishableKey={publishableKey}
+              devBypassAuth={devBypassAuth}
+              mode={mode}
+              proxyStatus={proxyStatus}
+              setup={setup}
+              onApplySetup={(nextSetup) => {
+                setSetup(nextSetup);
+                setWhatIfResult(null);
+                void persistState(nextSetup, plans);
+              }}
+              showEvalSlide={showEvalSlide}
+              onToggleEvalSlide={() => setShowEvalSlide((v) => !v)}
+              onLoadSampleSetup={handleLoadSampleSetup}
+              onLoadSampleFixture={handleLoadSampleFixture}
+              storageStatus={storageStatus}
+              isEncrypted={activePassphrase !== null}
+              storageError={storageError}
+              onUnlock={handleUnlock}
+              onEnableEncryption={handleEnableEncryption}
+              onDisableEncryption={handleDisableEncryption}
+              onClearData={handleClearData}
+            />
+          )}
+        </>
+      )}
+    </AppShell>
   );
 }

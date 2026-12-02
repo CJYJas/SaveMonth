@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Plan, Schedule, Setup } from "@safemonth/core";
 import {
   type CompletionProvenance,
@@ -27,6 +27,8 @@ interface WhatIfPanelProps {
   activeResult: WhatIfResult | null;
   activeSchedule?: Schedule | null;
   fixResult?: FixRedMonthResult | null;
+  pendingAutoFix?: boolean;
+  onAutoFixConsumed?: () => void;
   onResult: (result: WhatIfResult) => void;
   onFixResult?: (result: FixRedMonthResult) => void;
   onApplyFix?: (fix: VerifiedFix) => void;
@@ -37,20 +39,6 @@ interface WhatIfPanelProps {
   }>;
 }
 
-interface WhatIfPanelProps {
-  setup: Setup | null;
-  plans: readonly Plan[];
-  routing: RoleRouting | null;
-  mode: AppMode;
-  activeResult: WhatIfResult | null;
-  activeSchedule?: Schedule | null;
-  fixResult?: FixRedMonthResult | null;
-  onResult: (result: WhatIfResult) => void;
-  onFixResult?: (result: FixRedMonthResult) => void;
-  onApplyFix?: (fix: VerifiedFix) => void;
-  onClearResult: () => void;
-}
-
 export function WhatIfPanel({
   setup,
   plans,
@@ -59,6 +47,8 @@ export function WhatIfPanel({
   activeResult,
   activeSchedule,
   fixResult,
+  pendingAutoFix = false,
+  onAutoFixConsumed,
   onResult,
   onFixResult,
   onApplyFix,
@@ -73,6 +63,14 @@ export function WhatIfPanel({
   const hasRedMonth = Boolean(
     activeSchedule?.months.some((m) => m.status === "red"),
   );
+
+  useEffect(() => {
+    if (pendingAutoFix) {
+      onAutoFixConsumed?.();
+      void handleFixIt();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAutoFix]);
 
   async function handleFixIt() {
     setErrorBanner(null);

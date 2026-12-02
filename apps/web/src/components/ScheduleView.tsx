@@ -7,6 +7,7 @@ interface ScheduleViewProps {
   probabilities?: Readonly<Record<YearMonth, number>> | null;
   simulating?: boolean;
   recoveredMonths?: ReadonlySet<YearMonth>;
+  onFixItMonth?: (month: YearMonth) => void;
 }
 
 function formatProbability(p: number | undefined): string {
@@ -19,6 +20,7 @@ export function ScheduleView({
   probabilities,
   simulating = false,
   recoveredMonths,
+  onFixItMonth,
 }: ScheduleViewProps) {
   const greenCount = schedule.months.filter((m) => m.status === "green").length;
   const amberCount = schedule.months.filter((m) => m.status === "amber").length;
@@ -74,7 +76,7 @@ export function ScheduleView({
       </div>
 
       <div
-        className="flex snap-x gap-3 overflow-x-auto pb-2 sm:grid sm:grid-cols-2 sm:overflow-visible md:grid-cols-3 lg:grid-cols-4"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
         aria-label="12-month cash-flow tiles"
       >
         {schedule.months.map((m, idx) => (
@@ -86,6 +88,9 @@ export function ScheduleView({
             outflowFormatted={formatSenToRM(m.outflowSen)}
             netFormatted={formatSenToRM(m.netSen)}
             celebrate={Boolean(recoveredMonths?.has(m.month))}
+            {...(m.status === "red" && onFixItMonth
+              ? { onFixIt: () => onFixItMonth(m.month) }
+              : {})}
             pGreenText={
               simulating && !probabilities
                 ? "..."

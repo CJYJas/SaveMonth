@@ -54,6 +54,8 @@ async function readJsonBody(
 export function createLlmDevMiddleware(options: {
   loadHandleLlm: () => Promise<HandleLlmFn>;
   deps?: LlmHandlerDeps;
+  getDeps?: () => Promise<LlmHandlerDeps | undefined>;
+  isDevBypassActive?: () => boolean;
 }) {
   return async (
     req: {
@@ -69,6 +71,20 @@ export function createLlmDevMiddleware(options: {
       return;
     }
 
+    if ((req.method ?? "GET").toUpperCase() === "GET" && req.url?.includes("health=1")) {
+      res.statusCode = 200;
+      res.setHeader("Content-Type", "application/json");
+      res.end(
+        JSON.stringify({
+          ok: true,
+          mode: "vite-dev",
+          devBypassAuth: Boolean(options.isDevBypassActive?.()),
+          upstreamConfigured: Boolean(process.env.ILMU_API_KEY?.trim()),
+        }),
+      );
+      return;
+    }
+
     const parsed = await readJsonBody(req);
     if (!parsed.ok) {
       res.statusCode = 400;
@@ -78,13 +94,16 @@ export function createLlmDevMiddleware(options: {
     }
 
     const handleLlm = await options.loadHandleLlm();
+    const resolvedDeps = options.getDeps
+      ? await options.getDeps()
+      : options.deps;
     const result = await handleLlm(
       {
         method: req.method ?? "GET",
         headers: normalizeHeaders(req.headers),
         body: parsed.body,
       },
-      options.deps,
+      resolvedDeps,
     );
 
     res.statusCode = result.status;

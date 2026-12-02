@@ -18,6 +18,7 @@ import {
 } from "../sample/sampleFlow";
 import { ConfirmPlanCard } from "./ConfirmPlanCard";
 import { Button, Card, Mascot, Notice } from "./ui";
+import { VoiceInputButton } from "./VoiceInputButton";
 
 export const UPLOAD_PRIVACY_LINE =
   "We store your sign-in details. Plans and screenshots stay on your device; screenshots are sent to our AI provider to be read and are not saved by us.";
@@ -34,6 +35,10 @@ interface PlanImportPanelProps {
   nextPlanId: string;
   onPlanConfirmed: (plan: Plan) => void;
   onOpenManualForm: (reason: string) => void;
+  onTranscribeAudio?: (audio: Blob) => Promise<{
+    text: string;
+    provenance?: CompletionProvenance;
+  }>;
 }
 
 type ImportPhase =
@@ -71,6 +76,7 @@ export function PlanImportPanel({
   nextPlanId,
   onPlanConfirmed,
   onOpenManualForm,
+  onTranscribeAudio,
 }: PlanImportPanelProps) {
   const [pastedText, setPastedText] = useState("");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -318,6 +324,15 @@ export function PlanImportPanel({
             >
               {phase.stage === "reading" ? "Reading Plan..." : "Read Plan with AI"}
             </Button>
+            <VoiceInputButton
+              disabled={phase.stage === "reading"}
+              onTranscript={(transcript) =>
+                setPastedText((prev) =>
+                  prev.trim() ? `${prev.trim()} ${transcript}` : transcript,
+                )
+              }
+              {...(mode === "live" && onTranscribeAudio ? { onTranscribeAudio } : {})}
+            />
             {mode === "sample" && (
               <Button
                 type="button"

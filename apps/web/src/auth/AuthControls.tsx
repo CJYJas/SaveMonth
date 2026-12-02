@@ -17,6 +17,8 @@ interface AuthControlsProps {
   mode: AppMode;
   onModeChange: (mode: AppMode) => void;
   onTokenGetterChange?: (getter: TokenGetter | null) => void;
+  devBypassAuth?: boolean;
+  variant?: "panel" | "header";
 }
 
 function ClerkTokenBridge({
@@ -43,14 +45,16 @@ function ModeToggle({
   mode,
   liveAvailable,
   onModeChange,
+  compactLabels = false,
 }: {
   mode: AppMode;
   liveAvailable: boolean;
   onModeChange: (mode: AppMode) => void;
+  compactLabels?: boolean;
 }) {
   return (
     <div
-      className="inline-flex flex-wrap items-center gap-2 rounded-2xl bg-[var(--sm-surface-soft)] p-1.5"
+      className="inline-flex flex-wrap items-center gap-1 rounded-2xl bg-[var(--sm-surface-soft)] p-1"
       role="group"
       aria-label="Access mode"
     >
@@ -60,7 +64,7 @@ function ModeToggle({
         variant={mode === "sample" ? "primary" : "ghost"}
         onClick={() => onModeChange("sample")}
       >
-        Sample mode (no login)
+        {compactLabels ? "Sample" : "Sample mode (no login)"}
       </Button>
       <Button
         type="button"
@@ -69,25 +73,86 @@ function ModeToggle({
         variant={mode === "live" && liveAvailable ? "primary" : "ghost"}
         onClick={() => onModeChange("live")}
       >
-        Live mode
+        {compactLabels ? "Live" : "Live mode"}
       </Button>
     </div>
   );
 }
 
 /**
- * Identity-only Clerk auth bar.
- * When VITE_CLERK_PUBLISHABLE_KEY is unset, ClerkProvider is not mounted
- * and Sample mode + local features remain available without login.
+ * Identity-only Clerk auth bar (with optional local-dev-only auth bypass).
+ * When VITE_CLERK_PUBLISHABLE_KEY is unset and dev bypass is off, ClerkProvider is not
+ * mounted and Sample mode + local features remain available without login.
  */
 export function AuthControls({
   publishableKey,
   mode,
   onModeChange,
   onTokenGetterChange,
+  devBypassAuth = import.meta.env.DEV &&
+    import.meta.env.VITE_DEV_BYPASS_AUTH === "true",
+  variant = "panel",
 }: AuthControlsProps) {
   const key = publishableKey?.trim();
+  const bypassActive = !key && devBypassAuth;
+
+  useEffect(() => {
+    if (!onTokenGetterChange) return;
+    if (bypassActive && mode === "live") {
+      const devTokenGetter: TokenGetter = async () => "dev-bypass";
+      onTokenGetterChange(devTokenGetter);
+      return () => onTokenGetterChange(null);
+    }
+    if (!key) {
+      onTokenGetterChange(null);
+    }
+    return undefined;
+  }, [bypassActive, key, mode, onTokenGetterChange]);
+
   if (!key) {
+    if (variant === "header") {
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          <ModeToggle
+            mode={bypassActive ? mode : "sample"}
+            liveAvailable={bypassActive}
+            onModeChange={onModeChange}
+            compactLabels
+          />
+          {bypassActive && mode === "live" && (
+            <span className="hidden rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--sm-amber-ink)] sm:inline-flex">
+              Dev auth
+            </span>
+          )}
+        </div>
+      );
+    }
+
+    if (bypassActive) {
+      return (
+        <Card padding="sm" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm text-[var(--sm-ink-muted)]">
+              <span className="font-semibold text-[var(--sm-ink)]">
+                Access Mode:{" "}
+              </span>
+              Local dev auth bypass is enabled so Live mode routes to{" "}
+              <code>/api/llm</code> without Clerk.
+            </div>
+            <ModeToggle
+              mode={mode}
+              liveAvailable={true}
+              onModeChange={onModeChange}
+            />
+          </div>
+          <Notice tone="warning">
+            Local development only (<code>DEV_BYPASS_AUTH</code>). Production
+            deployments always require Clerk JWT verification.
+          </Notice>
+        </Card>
+      );
+    }
+
     return (
       <Card padding="sm" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -116,35 +181,56 @@ export function AuthControls({
       <ClerkTokenBridge
         {...(onTokenGetterChange ? { onTokenGetterChange } : {})}
       />
-      <Card padding="sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <ModeToggle
-              mode={mode}
-              liveAvailable={true}
-              onModeChange={onModeChange}
-            />
-            <span className="text-xs font-medium text-[var(--sm-ink-muted)]">
-              {mode === "sample"
-                ? "Sample mode works without login."
-                : "Sign in with Clerk for live AI quota."}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <SignedOut>
-              <SignInButton mode="modal">
-                <Button type="button" variant="secondary" compact>
-                  Sign in
-                </Button>
-              </SignInButton>
-            </SignedOut>
-            <SignedIn>
-              <UserButton />
-            </SignedIn>
-          </div>
+      {variant === "header" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <ModeToggle
+            mode={mode}
+            liveAvailable={true}
+            onModeChange={onModeChange}
+            compactLabels
+          />
+          <SignedOut>
+            <SignInButton mode="modal">
+              <Button type="button" variant="secondary" compact>
+                Sign in
+              </Button>
+            </SignInButton>
+          </SignedOut>
+          <SignedIn>
+            <UserButton />
+          </SignedIn>
         </div>
-      </Card>
+      ) : (
+        <Card padding="sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <ModeToggle
+                mode={mode}
+                liveAvailable={true}
+                onModeChange={onModeChange}
+              />
+              <span className="text-xs font-medium text-[var(--sm-ink-muted)]">
+                {mode === "sample"
+                  ? "Sample mode works without login."
+                  : "Sign in with Clerk for live AI quota."}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <SignedOut>
+                <SignInButton mode="modal">
+                  <Button type="button" variant="secondary" compact>
+                    Sign in
+                  </Button>
+                </SignInButton>
+              </SignedOut>
+              <SignedIn>
+                <UserButton />
+              </SignedIn>
+            </div>
+          </div>
+        </Card>
+      )}
     </ClerkProvider>
   );
 }

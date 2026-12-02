@@ -350,29 +350,38 @@ export function ConstraintSolverPanel({
               red affected month.
             </Notice>
           ) : (
-            <ul className="space-y-2">
-              {result.options.slice(0, 5).map((opt) => {
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {result.options.slice(0, 6).map((opt) => {
                 const label =
                   opt.purchase.method === "cash"
                     ? `Cash in ${opt.purchase.month}`
                     : `${opt.purchase.n} months from ${opt.purchase.month}`;
+                const termBadge =
+                  opt.purchase.method === "cash" ? "Cash" : `${opt.term} mo`;
                 return (
-                  <li
+                  <article
                     key={`${opt.purchase.method}-${opt.term}-${opt.purchase.month}`}
-                    className="sm-fade-up flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3.5 py-2.5 text-xs"
+                    className="sm-fade-up flex flex-col justify-between gap-3 rounded-2xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] p-3.5 text-xs"
                   >
-                    <div>
-                      <span className="font-bold text-[var(--sm-ink)]">
-                        {label}
-                      </span>
-                      <span className="sm-num ml-2 text-[var(--sm-ink-muted)]">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--sm-accent-soft-ink)]">
+                          {termBadge}
+                        </span>
+                        <span className="sm-num font-semibold text-[var(--sm-green-ink)]">
+                          Feasible
+                        </span>
+                      </div>
+                      <p className="font-bold text-[var(--sm-ink)]">{label}</p>
+                      <p className="sm-num text-[var(--sm-ink-muted)]">
                         Total cost: {formatSenToRM(opt.totalCostSen)}
-                      </span>
+                      </p>
                     </div>
                     <Button
                       type="button"
                       variant="secondary"
                       compact
+                      className="w-full"
                       onClick={() =>
                         onPreviewOption({
                           schedule: opt.schedule,
@@ -382,10 +391,10 @@ export function ConstraintSolverPanel({
                     >
                       Preview
                     </Button>
-                  </li>
+                  </article>
                 );
               })}
-            </ul>
+            </div>
           )}
         </div>
       )}

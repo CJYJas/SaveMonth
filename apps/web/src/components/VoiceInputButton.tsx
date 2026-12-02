@@ -151,6 +151,33 @@ export function VoiceInputButton({
     );
   }
 
+function MicIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="h-4 w-4 shrink-0"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect
+        x="5.5"
+        y="1.8"
+        width="5"
+        height="8.2"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M3.2 7.5a4.8 4.8 0 0 0 9.6 0M8 12.3V14.5M5.8 14.5h4.4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
   return (
     <div className="inline-flex flex-wrap items-center gap-2">
       {speechSupported && (
@@ -159,9 +186,14 @@ export function VoiceInputButton({
           disabled={disabled || asrBusy}
           aria-label={listening ? "Stop voice input" : "Start voice input"}
           onClick={handleWebSpeechToggle}
-          className="sm-press inline-flex min-h-[44px] items-center rounded-xl border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--sm-ink)] hover:bg-[var(--sm-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)] disabled:opacity-50"
+          className={`sm-press inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)] disabled:opacity-50 ${
+            listening
+              ? "border-[var(--sm-red-border)] bg-[var(--sm-red-bg)] text-[var(--sm-red-ink)]"
+              : "border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] text-[var(--sm-accent-soft-ink)] hover:brightness-95"
+          }`}
         >
-          {listening ? "Stop Listening" : "Voice Input"}
+          <MicIcon />
+          <span>{listening ? "Stop Listening" : "Voice Input"}</span>
         </button>
       )}
       {asrSupported && (
@@ -169,13 +201,20 @@ export function VoiceInputButton({
           type="button"
           disabled={disabled || asrBusy || listening}
           onClick={handleAsrToggle}
-          className="sm-press inline-flex min-h-[44px] items-center rounded-xl border border-[var(--sm-ai-border)] bg-[var(--sm-ai-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--sm-ai-ink)] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)] disabled:opacity-50"
+          className={`sm-press inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)] disabled:opacity-50 ${
+            recordingAsr
+              ? "border-[var(--sm-red-border)] bg-[var(--sm-red-bg)] text-[var(--sm-red-ink)]"
+              : "border-[var(--sm-ai-border)] bg-[var(--sm-ai-bg)] text-[var(--sm-ai-ink)] hover:brightness-95"
+          }`}
         >
-          {asrBusy
-            ? "Transcribing..."
-            : recordingAsr
-              ? "Stop & Transcribe (ILMU)"
-              : "Record ILMU ASR"}
+          <MicIcon />
+          <span>
+            {asrBusy
+              ? "Transcribing..."
+              : recordingAsr
+                ? "Stop & Transcribe (ILMU)"
+                : "Record ILMU ASR"}
+          </span>
         </button>
       )}
       <ProvenanceBadge provenance={asrProvenance} />
