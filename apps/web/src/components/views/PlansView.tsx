@@ -6,6 +6,7 @@ import type {
   RoleRouting,
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
+import { FeeCheckerCard } from "../FeesAndDrafterPanel";
 import { PlanForm, type PlanFormPrefill } from "../PlanForm";
 import { PlanImportPanel } from "../PlanImportPanel";
 import { Button, Notice } from "../ui";
@@ -47,6 +48,7 @@ export function PlansView({
     "scan",
   );
   const [prefill, setPrefill] = useState<PlanFormPrefill | null>(null);
+  const [feePlan, setFeePlan] = useState<Plan | null>(null);
 
   function handlePrefillManualForm(draft: PlanDraft, notice: string) {
     setPrefill((prev) => ({ seq: (prev?.seq ?? 0) + 1, draft, notice }));
@@ -110,7 +112,7 @@ export function PlansView({
         </div>
 
         <div
-          className={mobileSection === "active" ? "block" : "hidden lg:block"}
+          className={`space-y-4 ${mobileSection === "active" ? "block" : "hidden lg:block"}`}
         >
           <PlanForm
             plans={plans}
@@ -120,8 +122,20 @@ export function PlansView({
               setPrefill(null);
               onAddPlan(plan);
             }}
-            onRemovePlan={onRemovePlan}
+            onRemovePlan={(id) => {
+              if (feePlan?.id === id) setFeePlan(null);
+              onRemovePlan(id);
+            }}
+            onCheckFees={(plan) => setFeePlan(plan)}
           />
+          {feePlan && (
+            <FeeCheckerCard
+              routing={routing}
+              mode={mode}
+              planName={feePlan.name}
+              onClose={() => setFeePlan(null)}
+            />
+          )}
         </div>
       </div>
     </div>

@@ -14,6 +14,7 @@ import {
   createSampleRouting,
   SAMPLE_DEMO_PURCHASE_QUESTION,
 } from "../sample/sampleFlow";
+import { HardshipLetterCard } from "./FeesAndDrafterPanel";
 import { FixTraceView } from "./FixTraceView";
 import { VerdictResultPanel } from "./VerdictResultPanel";
 import { Button, Card, Mascot, Notice } from "./ui";
@@ -61,6 +62,7 @@ export function WhatIfPanel({
   const [busy, setBusy] = useState(false);
   const [fixBusy, setFixBusy] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [showHardshipLetter, setShowHardshipLetter] = useState(false);
 
   const hasRedMonth = Boolean(
     activeSchedule?.months.some((m) => m.status === "red"),
@@ -245,7 +247,13 @@ export function WhatIfPanel({
           fixBusy={fixBusy}
           {...(hasRedMonth ? { onFixIt: handleFixIt } : {})}
           {...(onApplyFix ? { onPreviewFix: onApplyFix } : {})}
-          onClear={onClearResult}
+          {...(fixResult
+            ? { onDraftLetter: () => setShowHardshipLetter(true) }
+            : {})}
+          onClear={() => {
+            setShowHardshipLetter(false);
+            onClearResult();
+          }}
           headerBadge="What-If Preview, nothing saved"
         />
       )}
@@ -272,7 +280,29 @@ export function WhatIfPanel({
       )}
 
       {!activeResult && fixResult && onApplyFix && (
-        <FixTraceView result={fixResult} onPreviewFix={onApplyFix} />
+        <div className="space-y-3">
+          <FixTraceView result={fixResult} onPreviewFix={onApplyFix} />
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              compact
+              onClick={() => setShowHardshipLetter(true)}
+            >
+              Draft restructuring letter
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {fixResult && showHardshipLetter && (
+        <HardshipLetterCard
+          setup={setup}
+          plans={plans}
+          routing={routing}
+          mode={mode}
+          onClose={() => setShowHardshipLetter(false)}
+        />
       )}
     </Card>
   );

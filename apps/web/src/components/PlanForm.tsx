@@ -17,6 +17,7 @@ interface PlanFormProps {
   onRemovePlan: (id: string) => void;
   prefill?: PlanFormPrefill | null;
   onClearPrefill?: () => void;
+  onCheckFees?: (plan: Plan) => void;
 }
 
 const INITIAL_FIELDS: PlanFormFields = {
@@ -96,6 +97,7 @@ export function PlanForm({
   onRemovePlan,
   prefill = null,
   onClearPrefill,
+  onCheckFees,
 }: PlanFormProps) {
   const [fields, setFields] = useState<PlanFormFields>(() =>
     prefill ? draftToFormFields(prefill.draft) : INITIAL_FIELDS,
@@ -253,14 +255,26 @@ export function PlanForm({
                   {plan.remainingInstalments} from {plan.firstDueMonth}
                 </span>
               </div>
-              <Button
-                type="button"
-                variant="danger"
-                compact
-                onClick={() => onRemovePlan(plan.id)}
-              >
-                Remove
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {onCheckFees && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    compact
+                    onClick={() => onCheckFees(plan)}
+                  >
+                    Check this plan's fees
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="danger"
+                  compact
+                  onClick={() => onRemovePlan(plan.id)}
+                >
+                  Remove
+                </Button>
+              </div>
             </li>
           ))}
         </ul>

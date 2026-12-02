@@ -9,7 +9,6 @@ export type AppTab =
   | "plans"
   | "advisor"
   | "behind"
-  | "tools"
   | "settings";
 export type ProxyReachability =
   | "sample"
@@ -62,13 +61,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     mobileLabel: "Behind",
     description: "Catch-up planner",
     secondary: true,
-  },
-  {
-    id: "tools",
-    route: "/app/tools",
-    label: "Tools",
-    mobileLabel: "Tools",
-    description: "Fees & letter draft",
   },
   {
     id: "settings",
@@ -146,18 +138,6 @@ function NavIcon({ tab }: { tab: AppTab }) {
             strokeLinecap="round"
             strokeLinejoin="round"
           />
-        </svg>
-      );
-    case "tools":
-      return (
-        <svg viewBox="0 0 20 20" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
-          <path
-            d="M5 3.5h7.5L16 7v9.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 16.5V5A1.5 1.5 0 0 1 5 3.5Z"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-          <path d="M7 10.5h6M7 13.5h4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       );
     case "settings":
@@ -399,7 +379,7 @@ export function AppShell({
         aria-label="Mobile navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
-        <div className="grid h-16 grid-cols-6 items-center px-1">
+        <div className="grid h-16 grid-cols-5 items-center px-1">
           {primaryNav.map((item) => {
             const isActive = activeTab === item.id;
             const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);

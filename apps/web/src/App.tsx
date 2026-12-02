@@ -42,7 +42,6 @@ import { DashboardView } from "./components/views/DashboardView";
 import { HomeView } from "./components/views/HomeView";
 import { PlansView } from "./components/views/PlansView";
 import { SettingsView } from "./components/views/SettingsView";
-import { ToolsView } from "./components/views/ToolsView";
 import {
   SAMPLE_FIXTURE_PLANS,
   SAMPLE_FIXTURE_SETUP,
@@ -581,15 +580,6 @@ export function App() {
                 navigateToTab("overview");
               }}
               onOpenSettings={() => navigateToTab("settings")}
-            />
-          )}
-
-          {activeTab === "tools" && (
-            <ToolsView
-              setup={setup}
-              plans={plans}
-              routing={routing}
-              mode={mode}
             />
           )}
 

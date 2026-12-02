@@ -110,6 +110,19 @@ export function DashboardView({
   const amberCount = schedule.months.filter((m) => m.status === "amber").length;
   const redMonths = schedule.months.filter((m) => m.status === "red");
   const earliestRed = redMonths[0];
+  const overallStatus = earliestRed ? "red" : amberCount > 0 ? "amber" : "green";
+
+  const probValues = probabilities
+    ? schedule.months
+        .map((m) => probabilities[m.month])
+        .filter((v): v is number => v !== undefined)
+    : [];
+  const lowestPGreen =
+    probValues.length > 0 ? Math.min(...probValues) : null;
+  const avgPGreen =
+    probValues.length > 0
+      ? probValues.reduce((acc, v) => acc + v, 0) / probValues.length
+      : null;
 
   return (
     <div className="space-y-6">
@@ -131,19 +144,37 @@ export function DashboardView({
         </Notice>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card padding="sm" className="flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-              Safe Months
+              Status · Safe Months
             </span>
-            <StatusBadge status="green" compact />
+            <StatusBadge status={overallStatus} compact />
           </div>
           <p className="sm-num text-2xl font-extrabold text-[var(--sm-ink)]">
             {greenCount} / {schedule.months.length}
           </p>
           <p className="sm-num text-xs text-[var(--sm-ink-muted)]">
             {amberCount} tight · {redMonths.length} shortfall
+          </p>
+        </Card>
+
+        <Card padding="sm" className="flex flex-col justify-between gap-2">
+          <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
+            Simulation Confidence
+          </span>
+          <p className="sm-num text-2xl font-extrabold text-[var(--sm-ink)]">
+            {simulating && lowestPGreen === null
+              ? "Running..."
+              : lowestPGreen !== null
+                ? `${Math.round(lowestPGreen * 100)}% lowest`
+                : "Pending"}
+          </p>
+          <p className="sm-num text-xs text-[var(--sm-ink-muted)]">
+            {avgPGreen !== null
+              ? `${Math.round(avgPGreen * 100)}% avg P(green) under 10% expense volatility`
+              : "Monte Carlo probability (N=5,000)"}
           </p>
         </Card>
 
@@ -211,6 +242,7 @@ export function DashboardView({
         probabilities={probabilities}
         simulating={simulating}
         recoveredMonths={recoveredMonths}
+        hideSummaryHeader
       />
     </div>
   );

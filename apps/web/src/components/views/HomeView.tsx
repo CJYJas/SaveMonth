@@ -28,6 +28,7 @@ import {
   createSampleRouting,
 } from "../../sample/sampleFlow";
 import { ConfirmPlanCard } from "../ConfirmPlanCard";
+import { HardshipLetterCard } from "../FeesAndDrafterPanel";
 import { nextPlanId } from "../PlanForm";
 import { VerdictResultPanel } from "../VerdictResultPanel";
 import { VoiceInputButton } from "../VoiceInputButton";
@@ -150,6 +151,7 @@ export function HomeView({
   );
   const [homeFixPreview, setHomeFixPreview] = useState<VerifiedFix | null>(null);
   const [homeFixBusy, setHomeFixBusy] = useState(false);
+  const [showHardshipLetter, setShowHardshipLetter] = useState(false);
 
   function openBudgetEditor() {
     setBudgetFields(setupToFormFields(setup));
@@ -237,6 +239,7 @@ export function HomeView({
       setIntent(parsed);
       setHomeFixResult(null);
       setHomeFixPreview(null);
+      setShowHardshipLetter(false);
       setCustomChipAnswer("");
     } catch {
       setInputError("Could not parse that input. Try editing fields below.");
@@ -612,12 +615,16 @@ export function HomeView({
               fixBusy={homeFixBusy}
               onFixIt={() => void handleFixIt()}
               onPreviewFix={(fix) => setHomeFixPreview(fix)}
+              {...(homeFixResult
+                ? { onDraftLetter: () => setShowHardshipLetter(true) }
+                : {})}
               {...(intent || homeFixResult || homeFixPreview
                 ? {
                     onClear: () => {
                       setIntent(null);
                       setHomeFixResult(null);
                       setHomeFixPreview(null);
+                      setShowHardshipLetter(false);
                     },
                   }
                 : {})}
@@ -676,6 +683,15 @@ export function HomeView({
               Open full Overview
             </button>
           </div>
+          {homeFixResult && showHardshipLetter && (
+            <HardshipLetterCard
+              setup={setup}
+              plans={plans}
+              routing={routing}
+              mode={mode}
+              onClose={() => setShowHardshipLetter(false)}
+            />
+          )}
         </div>
 
         {/* Live Draft Card + Tappable Chips */}
