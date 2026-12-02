@@ -61,12 +61,12 @@ export interface ParseIntentRequest {
   temperature?: number;
 }
 
-const RawFieldSchema = z.object({
+export const RawFieldSchema = z.object({
   value: z.string().nullable(),
   sourceText: z.string(),
 });
 
-const RawIntentOutputSchema = z.object({
+export const RawIntentOutputSchema = z.object({
   kind: z.enum(["plan", "purchase", "unclear"]),
   fields: z.object({
     name: RawFieldSchema.optional(),
@@ -81,6 +81,7 @@ const RawIntentOutputSchema = z.object({
   }),
 });
 
+export type RawIntentOutput = z.infer<typeof RawIntentOutputSchema>;
 type RawField = z.infer<typeof RawFieldSchema>;
 
 const MONTH_NAME_TO_NUMBER: Readonly<Record<string, number>> = {
@@ -120,13 +121,13 @@ const MONTH_NAME_TO_NUMBER: Readonly<Record<string, number>> = {
   disember: 12,
 };
 
-function stripJsonFences(text: string): string {
+export function stripJsonFences(text: string): string {
   const trimmed = text.trim();
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
   return fenced?.[1]?.trim() ?? trimmed;
 }
 
-function emptyFields(): ParsedIntentFields {
+export function emptyIntentFields(): ParsedIntentFields {
   return {
     name: { value: null, sourceText: "" },
     amountSen: { value: null, sourceText: "" },
@@ -144,7 +145,7 @@ function normalizeWhitespaceLower(text: string): string {
   return text.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function extractUserText(input: string | MessagePart[]): string | null {
+export function extractUserText(input: string | MessagePart[]): string | null {
   if (typeof input === "string") return input;
   const textParts = input
     .filter((p): p is { type: "text"; text: string } => p.type === "text")
@@ -535,47 +536,21 @@ function parseVerifiedName(
   return { value: name, sourceText: raw.sourceText };
 }
 
+export interface NormaliseRawIntentOptions {
+  defaultUnstatedPlanStartMonth?: boolean;
+}
+
 /**
- * Parse natural speech/text or screenshot input into a grounded `ParsedIntent`.
- * Runs through `completeWithCascade` (`reader` role); never fails outright and never invents unstated amounts/terms.
+ * Ground and normalise a raw model-extracted intent item against verbatim `userText`.
  */
-export async function parseIntent(
-  req: ParseIntentRequest,
-): Promise<ParsedIntent> {
-  const userText = extractUserText(req.input);
-  let provenance: CompletionProvenance | undefined;
-  let parsedRaw: z.infer<typeof RawIntentOutputSchema> | null = null;
-
-  // Attempt extraction via cascade; retry once on invalid JSON output.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const routed = await completeWithCascade(
-        {
-          role: "reader",
-          system: INTENT_SYSTEM_PROMPT,
-          messages: [{ role: "user", content: req.input }],
-          jsonSchema: INTENT_JSON_SCHEMA,
-          ...(req.temperature !== undefined
-            ? { temperature: req.temperature }
-            : {}),
-        },
-        req.routing,
-        { allowFallback: false },
-      );
-      provenance = mergeProvenance(provenance, routed.provenance);
-      if (!routed.response.text) continue;
-      const jsonVal: unknown = JSON.parse(stripJsonFences(routed.response.text));
-      const checked = RawIntentOutputSchema.safeParse(jsonVal);
-      if (checked.success) {
-        parsedRaw = checked.data;
-        break;
-      }
-    } catch {
-      // Fall back cleanly after retry
-    }
-  }
-
-  const fields = emptyFields();
+export function normaliseRawIntent(
+  parsedRaw: RawIntentOutput | null,
+  userText: string | null,
+  setup: Setup,
+  provenance?: CompletionProvenance,
+  options?: NormaliseRawIntentOptions,
+): ParsedIntent {
+  const fields = emptyIntentFields();
   if (!parsedRaw || parsedRaw.kind === "unclear") {
     return {
       kind: "unclear",
@@ -622,11 +597,7 @@ export async function parseIntent(
       missing.push("n");
     }
 
-    const monthField = parseVerifiedDate(
-      f.month,
-      userText,
-      req.setup.startMonth,
-    );
+    const monthField = parseVerifiedDate(f.month, userText, setup.startMonth);
     if (monthField) {
       fields.month = monthField;
       if (monthField.assumption) {
@@ -634,8 +605,8 @@ export async function parseIntent(
       }
     } else {
       missing.push("month");
-      const windowMonths = buildWindowMonths(req.setup.startMonth);
-      const nextMonth = windowMonths[1] ?? req.setup.startMonth;
+      const windowMonths = buildWindowMonths(setup.startMonth);
+      const nextMonth = windowMonths[1] ?? setup.startMonth;
       const assumption = `Defaulted start month to next month (${nextMonth})`;
       fields.month = {
         value: nextMonth,
@@ -690,13 +661,23 @@ export async function parseIntent(
   const dueField = parseVerifiedDate(
     f.firstDueMonth,
     userText,
-    req.setup.startMonth,
+    setup.startMonth,
   );
   if (dueField) {
     fields.firstDueMonth = dueField;
     if (dueField.assumption) {
       assumptions.push(`firstDueMonth: ${dueField.assumption}`);
     }
+  } else if (options?.defaultUnstatedPlanStartMonth) {
+    const assumption = `Defaulted start month to current schedule start month (${setup.startMonth})`;
+    fields.firstDueMonth = {
+      value: setup.startMonth,
+      sourceText: "",
+      flagged: true,
+      assumption,
+    };
+    missing.push("firstDueMonth");
+    assumptions.push(`firstDueMonth: ${assumption}`);
   } else {
     missing.push("firstDueMonth");
   }
@@ -712,6 +693,49 @@ export async function parseIntent(
     assumptions,
     ...(provenance ? { provenance } : {}),
   };
+}
+
+/**
+ * Parse natural speech/text or screenshot input into a grounded `ParsedIntent`.
+ * Runs through `completeWithCascade` (`reader` role); never fails outright and never invents unstated amounts/terms.
+ */
+export async function parseIntent(
+  req: ParseIntentRequest,
+): Promise<ParsedIntent> {
+  const userText = extractUserText(req.input);
+  let provenance: CompletionProvenance | undefined;
+  let parsedRaw: RawIntentOutput | null = null;
+
+  // Attempt extraction via cascade; retry once on invalid JSON output.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const routed = await completeWithCascade(
+        {
+          role: "reader",
+          system: INTENT_SYSTEM_PROMPT,
+          messages: [{ role: "user", content: req.input }],
+          jsonSchema: INTENT_JSON_SCHEMA,
+          ...(req.temperature !== undefined
+            ? { temperature: req.temperature }
+            : {}),
+        },
+        req.routing,
+        { allowFallback: false },
+      );
+      provenance = mergeProvenance(provenance, routed.provenance);
+      if (!routed.response.text) continue;
+      const jsonVal: unknown = JSON.parse(stripJsonFences(routed.response.text));
+      const checked = RawIntentOutputSchema.safeParse(jsonVal);
+      if (checked.success) {
+        parsedRaw = checked.data;
+        break;
+      }
+    } catch {
+      // Fall back cleanly after retry
+    }
+  }
+
+  return normaliseRawIntent(parsedRaw, userText, req.setup, provenance);
 }
 
 function measureMonthImpact(

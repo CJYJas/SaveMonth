@@ -11,6 +11,7 @@ import {
 import {
   answerIntentQuestion,
   type CompletionProvenance,
+  confirmBatchStartMonth,
   draftBriefingNote,
   type FixRedMonthResult,
   intentToPlanDraft,
@@ -19,6 +20,8 @@ import {
   nextIntentQuestion,
   type ParsedIntent,
   parseIntent,
+  parseIntents,
+  plansToPreviewPlans,
   type RoleRouting,
   runFixRedMonthAgent,
   type VerifiedFix,
@@ -27,9 +30,12 @@ import type { AppMode } from "../../auth/AuthControls";
 import { formatSenInput, formatSenToRM } from "../../format";
 import { parseSetupForm, type SetupFormFields } from "../../manualForm";
 import {
+  createSampleBatchIntentRouting,
   createSampleIntentRouting,
   createSampleRouting,
 } from "../../sample/sampleFlow";
+import { UI_STRINGS } from "../../strings";
+import { BatchPlanCards } from "../BatchPlanCards";
 import { BriefingCard } from "../BriefingCard";
 import { ConfirmPlanCard } from "../ConfirmPlanCard";
 import { HardshipLetterCard } from "../FeesAndDrafterPanel";
@@ -48,6 +54,7 @@ export interface HomeViewProps {
   routing: RoleRouting | null;
   onApplySetup: (setup: Setup) => void;
   onPlanSaved: (plan: Plan) => void;
+  onPlansBatchSaved?: (plans: Plan[]) => void;
   onOpenBehind: () => void;
   onNavigateOverview: () => void;
   briefingDismissed?: boolean;
@@ -64,7 +71,21 @@ const SAMPLE_PROMPTS: readonly string[] = [
   "Saya nak beli phone RM2,500 bayar 6 bulan",
   "My phone plan is 600 a month for 4 more months starting December",
   "I want a laptop",
+  UI_STRINGS.batch.samplePrompt,
 ];
+
+function isLikelyBatchInput(text: string): boolean {
+  const moneyMatches = text.match(/\brm\s*\d/gi)?.length ?? 0;
+  if (moneyMatches >= 2) return true;
+  const termMatches =
+    text.match(/\d+\s*(?:months?|mos?|bulan|bln)\b/gi)?.length ?? 0;
+  if (termMatches >= 2) return true;
+  const clauses = text
+    .split(/,|;|\band\b|\bdan\b/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return clauses.length >= 2 && clauses.filter((c) => /\d/.test(c)).length >= 2;
+}
 
 type HomeStage = "idle" | "reading" | "checking";
 
@@ -124,6 +145,7 @@ export function HomeView({
   routing,
   onApplySetup,
   onPlanSaved,
+  onPlansBatchSaved,
   onOpenBehind,
   onNavigateOverview,
   briefingDismissed: controlledDismissed,
@@ -146,8 +168,13 @@ export function HomeView({
   const [asrStage, setAsrStage] = useState<VoiceInputStage>("idle");
   const [inputError, setInputError] = useState<string | null>(null);
 
-  // Parsed intent & provenance tracking
+  // Parsed intent & batch draft state
   const [intent, setIntent] = useState<ParsedIntent | null>(null);
+  const [batchPlans, setBatchPlans] = useState<ParsedIntent[]>([]);
+  const [batchTruncatedCount, setBatchTruncatedCount] = useState(0);
+  const [separatedPurchaseNotice, setSeparatedPurchaseNotice] = useState<
+    string | null
+  >(null);
   const [asrProvenance, setAsrProvenance] = useState<
     CompletionProvenance | undefined
   >(undefined);
@@ -289,9 +316,12 @@ export function HomeView({
       bufferSen: 50000,
     };
 
+    const batchMode = !imageUrl && isLikelyBatchInput(activeText);
     const activeRouting =
       mode === "sample"
-        ? createSampleIntentRouting(activeText, Boolean(imageUrl))
+        ? batchMode
+          ? createSampleBatchIntentRouting(activeText)
+          : createSampleIntentRouting(activeText, Boolean(imageUrl))
         : routing;
     if (!activeRouting) {
       setInputError(
@@ -310,6 +340,41 @@ export function HomeView({
 
     setStage("reading");
     try {
+      if (batchMode) {
+        const res = await parseIntents({
+          input: activeText.trim(),
+          setup: activeSetup,
+          existingPlans: plans,
+          routing: activeRouting,
+        });
+        setStage("checking");
+        setHomeFixResult(null);
+        setHomeFixPreview(null);
+        setShowHardshipLetter(false);
+        setCustomChipAnswer("");
+
+        if (res.plans.length === 0 && res.purchases.length === 0) {
+          setBatchPlans([]);
+          setBatchTruncatedCount(0);
+          setSeparatedPurchaseNotice(null);
+          setIntent(null);
+          setInputError(UI_STRINGS.batch.emptyBatch);
+        } else {
+          setBatchPlans(res.plans);
+          setBatchTruncatedCount(res.truncatedCount);
+          const firstPurchase = res.purchases[0] ?? null;
+          setIntent(firstPurchase);
+          setSeparatedPurchaseNotice(
+            res.plans.length > 0 && firstPurchase
+              ? UI_STRINGS.batch.separatedPurchaseNotice(
+                  firstPurchase.fields.name.value ?? "",
+                )
+              : null,
+          );
+        }
+        return;
+      }
+
       const parsed = await parseIntent({
         input:
           parts.length === 1 && parts[0]?.type === "text" ? parts[0].text : parts,
@@ -318,6 +383,9 @@ export function HomeView({
         routing: activeRouting,
       });
       setStage("checking");
+      setBatchPlans([]);
+      setBatchTruncatedCount(0);
+      setSeparatedPurchaseNotice(null);
       setIntent(parsed);
       setHomeFixResult(null);
       setHomeFixPreview(null);
@@ -376,11 +444,24 @@ export function HomeView({
 
   const previewPurchase = intent ? intentToPurchase(intent) : null;
   const activeSetup = setup;
+  const batchPreviewPlans = useMemo(
+    () => plansToPreviewPlans(batchPlans, "batch-preview"),
+    [batchPlans],
+  );
+  const effectivePlansForPreview = useMemo(
+    () =>
+      batchPreviewPlans.length > 0 ? [...plans, ...batchPreviewPlans] : plans,
+    [plans, batchPreviewPlans],
+  );
   const baselineSchedule = activeSetup ? buildSchedule(activeSetup, plans) : null;
   const livePreviewSchedule =
     homeFixPreview?.schedule ??
-    (activeSetup && previewPurchase
-      ? buildSchedule(activeSetup, plans, previewPurchase)
+    (activeSetup && (previewPurchase || batchPreviewPlans.length > 0)
+      ? buildSchedule(
+          activeSetup,
+          effectivePlansForPreview,
+          previewPurchase ?? undefined,
+        )
       : schedule);
 
   const activeQuestion =
@@ -698,10 +779,63 @@ export function HomeView({
         )}
 
         {inputError && <Notice tone="error">{inputError}</Notice>}
+        {separatedPurchaseNotice && (
+          <Notice tone="info">{separatedPurchaseNotice}</Notice>
+        )}
         {confirmedSavedNotice && (
           <Notice tone="success">{confirmedSavedNotice}</Notice>
         )}
       </Card>
+
+      {batchPlans.length > 0 && (
+        <BatchPlanCards
+          setup={setup}
+          existingPlans={plans}
+          batchPlans={batchPlans}
+          truncatedCount={batchTruncatedCount}
+          mode={mode}
+          onConfirmBatchStartMonth={(startMonth) =>
+            setBatchPlans((prev) => confirmBatchStartMonth(prev, startMonth))
+          }
+          onUpdateCardStartMonth={(cardIndex, startMonth) =>
+            setBatchPlans((prev) =>
+              prev.map((item, i) =>
+                i === cardIndex
+                  ? confirmBatchStartMonth([item], startMonth)[0]!
+                  : item,
+              ),
+            )
+          }
+          onConfirmOne={(cardIndex, plan) => {
+            onPlanSaved(plan);
+            setBatchPlans((prev) => prev.filter((_, i) => i !== cardIndex));
+            setConfirmedSavedNotice(`Saved plan "${plan.name}" to your schedule.`);
+          }}
+          onConfirmAll={(confirmedPlans) => {
+            if (onPlansBatchSaved) {
+              onPlansBatchSaved(confirmedPlans);
+            } else {
+              confirmedPlans.forEach(onPlanSaved);
+            }
+            setBatchPlans([]);
+            setBatchTruncatedCount(0);
+            if (!intent) {
+              setInputText("");
+            }
+            setConfirmedSavedNotice(
+              `Saved ${confirmedPlans.length} plan${confirmedPlans.length === 1 ? "" : "s"} to your schedule.`,
+            );
+          }}
+          onRemoveCard={(cardIndex) =>
+            setBatchPlans((prev) => prev.filter((_, i) => i !== cardIndex))
+          }
+          onDismissBatch={() => {
+            setBatchPlans([]);
+            setBatchTruncatedCount(0);
+            setSeparatedPurchaseNotice(null);
+          }}
+        />
+      )}
 
       {/* Main split: Mobile stacks Verdict & Strip first (order-1), Desktop sits side-by-side */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">

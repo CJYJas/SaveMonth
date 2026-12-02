@@ -460,6 +460,13 @@ export function App() {
                 setManualNotice(null);
                 void persistState(setup, nextPlans);
               }}
+              onPlansBatchSaved={(newPlans) => {
+                const nextPlans = [...plans, ...newPlans];
+                setPlans(nextPlans);
+                setWhatIfResult(null);
+                setManualNotice(null);
+                void persistState(setup, nextPlans);
+              }}
               onOpenBehind={() => navigateToTab("behind")}
               onNavigateOverview={() => navigateToTab("overview")}
               briefingDismissed={briefingDismissed}

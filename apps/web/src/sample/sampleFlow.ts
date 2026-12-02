@@ -368,3 +368,110 @@ export function createSampleIntentRouting(
     drafter: { primary: provider, fallback: provider },
   };
 }
+
+/**
+ * Deterministic offline batch-intent routing for Sample mode (zero network requests).
+ */
+export function createSampleBatchIntentRouting(input: string): RoleRouting {
+  const lower = input.toLowerCase();
+  const items: Array<{ kind: "plan" | "purchase" | "unclear"; fields: Record<string, { value: string | null; sourceText: string }> }> = [];
+
+  if (
+    lower.includes("spaylater") &&
+    lower.includes("atome") &&
+    lower.includes("grab")
+  ) {
+    items.push(
+      {
+        kind: "plan",
+        fields: {
+          name: { value: "SPayLater", sourceText: "SPayLater" },
+          monthlyAmount: { value: "RM90", sourceText: "RM90" },
+          remainingInstalments: { value: "3", sourceText: "3 months" },
+          firstDueMonth: { value: null, sourceText: "" },
+        },
+      },
+      {
+        kind: "plan",
+        fields: {
+          name: { value: "Atome", sourceText: "Atome" },
+          monthlyAmount: { value: "RM150", sourceText: "RM150" },
+          remainingInstalments: { value: "5", sourceText: "5 months" },
+          firstDueMonth: { value: null, sourceText: "" },
+        },
+      },
+      {
+        kind: "plan",
+        fields: {
+          name: { value: "Grab", sourceText: "Grab" },
+          monthlyAmount: { value: "RM80", sourceText: "RM80" },
+          remainingInstalments: { value: "2", sourceText: "2 months" },
+          firstDueMonth: { value: null, sourceText: "" },
+        },
+      },
+    );
+  } else if (lower.includes("spaylater") && lower.includes("atome")) {
+    items.push(
+      {
+        kind: "plan",
+        fields: {
+          name: { value: "SPayLater", sourceText: "SPayLater" },
+          monthlyAmount: { value: "RM90", sourceText: "RM90" },
+          remainingInstalments: {
+            value: "3",
+            sourceText: lower.includes("tinggal 3 bulan")
+              ? "3 bulan"
+              : "3 months",
+          },
+          firstDueMonth: { value: null, sourceText: "" },
+        },
+      },
+      {
+        kind: "plan",
+        fields: {
+          name: { value: "Atome", sourceText: "Atome" },
+          monthlyAmount: { value: "RM150", sourceText: "RM150" },
+          remainingInstalments: {
+            value: "5",
+            sourceText: lower.includes("lagi 5 bulan") ? "5 bulan" : "5 months",
+          },
+          firstDueMonth: { value: null, sourceText: "" },
+        },
+      },
+    );
+  } else if (lower.includes("spaylater") && lower.includes("laptop")) {
+    items.push(
+      {
+        kind: "plan",
+        fields: {
+          name: { value: "SPayLater", sourceText: "SPayLater" },
+          monthlyAmount: { value: "RM90", sourceText: "RM90" },
+          remainingInstalments: { value: "3", sourceText: "3 months" },
+          firstDueMonth: { value: null, sourceText: "" },
+        },
+      },
+      {
+        kind: "purchase",
+        fields: {
+          name: { value: "Laptop", sourceText: "laptop" },
+          amount: { value: "RM3,000", sourceText: "RM3,000" },
+          method: { value: "cash", sourceText: "buy" },
+          month: { value: "March", sourceText: "March" },
+        },
+      },
+    );
+  }
+
+  const provider = createMockProvider({
+    name: "sample-batch-intent",
+    responses: [{ text: JSON.stringify({ items }) }],
+  });
+
+  return {
+    reader: { primary: provider, fallback: provider },
+    agent: { primary: provider, fallback: provider },
+    constraints: { primary: provider, fallback: provider },
+    fees: { primary: provider, fallback: provider },
+    drafter: { primary: provider, fallback: provider },
+  };
+}

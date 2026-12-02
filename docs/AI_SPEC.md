@@ -198,3 +198,15 @@ Supports the unified **Add & check** Home flow (`/app`) where natural speech, te
   - `"empty"` -> `"Add your first plan"`
 - **Optional ILMU explanation (`draftBriefingNote` in `packages/ai/src/briefing.ts`):** When in Live mode with non-empty plans, asks `drafter` (`completeWithCascade`) for at most **2 plain sentences** grounded against `buildSchedule(setup, plans)` via `verifyExplanationGrounding`. Any grounding mismatch or failure falls back silently to the deterministic engine template (`usedFallbackTemplate: true`).
 - **Sample mode & session dismissal:** Sample mode renders `"Aisyah's plans (Sample mode)"` clearly marked as sample without calling any network model. Card is dismissible for the current session and recomputes immediately whenever `setup` or `plans` change.
+
+## Batch Voice (`parseIntents`)
+Supports speaking several existing plans (and/or a new purchase) in one utterance while keeping `parseIntent` unchanged:
+- **Output (`ParseIntentsResult`):** `items` (capped at `6`, filtering `unclear`), `plans` (`kind === "plan"`), `purchases` (`kind === "purchase"`, kept separate for what-if preview and never mixed into the plan batch), `truncatedCount`, `needsBatchStartMonthConfirm`, `batchStartMonthPrompt` (`"Do all of these start this month?"`), and `provenance`.
+- **Grounding & defaults:** Every item goes through `normaliseMoney` / `normaliseDateToMonth` and `sourceText` verification (mismatches drop to `missing`; never invent amounts or terms). Plans without a stated start month default `firstDueMonth` to `setup.startMonth` with `flagged: true` and `"Do all of these start this month?"` batch chip.
+- **UI & confirmation rule:** Draft cards render together showing flagged fields and combined 12-month preview (`"Preview, nothing saved"`). `"Confirm all"` stays disabled while any card has unresolved flagged/missing fields; otherwise users can confirm individually.
+- **Spec cases (`SLICE-18-BATCH-VOICE`):**
+  - `BATCH-01`: `"SPayLater RM90 left 3 months, Atome RM150 left 5 months, Grab RM80 left 2 months"` -> 3 plans (`9000 × 3`, `15000 × 5`, `8000 × 2`), start `2026-12` flagged; combined plan outflow Dec `32000`, Jan `32000`, Feb `24000`, Mar `15000`, Apr `15000`, May onward `0`.
+  - `BATCH-02`: `"SPayLater RM90 tinggal 3 bulan, Atome RM150 lagi 5 bulan"` -> two plans (`9000 × 3`, `15000 × 5`).
+  - `BATCH-03`: one plan + one purchase in one sentence -> 1 plan card + 1 separate what-if purchase item.
+  - `BATCH-04`: `> 6` items -> first 6 kept, `truncatedCount > 0` notifies user the rest were not read.
+  - `BATCH-05`: gibberish -> empty `items` / zero cards, no invented fields.

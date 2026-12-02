@@ -106,3 +106,7 @@ Pure helpers in `packages/core/src/insights.ts` and `packages/core/src/briefing.
   - `BRIEF-01`: `status: "tight"`, `redMonths: []`, `amberMonths: ["2027-01", "2027-02"]`, `tightest: { month: "2027-01", netSen: 20000 }`, `peakStack: { month: "2027-01", planIds: ["A", "B"], plansOutflowSen: 130000, incomeShareTenthsPct: 325 }`, `instalmentFreeFrom: "2027-04"`.
   - `BRIEF-02`: no plans -> `status: "empty"`, `redMonths: []`, `amberMonths: []`, `peakStack: null`, `instalmentFreeFrom: null`.
   - `BRIEF-03`: Fixture F + Plan `C` (`30000 × 1` from `2027-01`): `2027-01` net `−10000` -> `status: "shortfall"`, `redMonths: ["2027-01"]`, `amberMonths: ["2027-02"]`, `tightest: { month: "2027-01", netSen: -10000 }`, `peakStack: { month: "2027-01", planIds: ["A", "B", "C"], plansOutflowSen: 160000, incomeShareTenthsPct: 400 }`, `instalmentFreeFrom: "2027-04"`.
+
+## Batch Plan Outflow Preview (`BATCH-01`)
+Previewing combined unconfirmed batch plans calls `buildSchedule(setup, [...existingPlans, ...previewBatchPlans])` with no changes to `engine.ts`:
+- `BATCH-01` (start `2026-12`, no existing plans, batch `9000 × 3`, `15000 × 5`, `8000 × 2` starting `2026-12`): monthly `plansOutflowSen` = `2026-12`: `32000`, `2027-01`: `32000`, `2027-02`: `24000`, `2027-03`: `15000`, `2027-04`: `15000`, `2027-05` onward: `0`.

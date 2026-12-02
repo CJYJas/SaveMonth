@@ -54,4 +54,31 @@ export const UI_STRINGS = {
       `Peak stack in ${month}: ${planCount} plans (${outflowFormatted}, ${shareFormatted} of income).`,
     instalmentFreeLine: (month: string) => `Instalment-free from ${month}.`,
   },
+  batch: {
+    sectionTitle: "Detected existing plans",
+    sectionSubtitle:
+      "Review flagged defaults before saving to your 12-month schedule.",
+    previewBadge: "Preview, nothing saved",
+    batchStartPrompt: "Do all of these start this month?",
+    confirmStartYesPrefix: "Yes — start all in ",
+    confirmAll: "Confirm all",
+    confirmOne: "Confirm",
+    removeCard: "Remove",
+    flaggedBadge: "Needs check",
+    missingBadge: "Missing",
+    resolvedBadge: "Ready",
+    flaggedHint: "Confirm or edit flagged fields before saving all.",
+    truncatedNotice: (extraCount: number) =>
+      `Kept the first 6 items; ${extraCount} extra ${extraCount === 1 ? "item was" : "items were"} not read.`,
+    separatedPurchaseNotice: (name: string) =>
+      `${name || "Your new purchase"} is checked separately below as a what-if and not mixed into saved plans.`,
+    emptyBatch:
+      "No plans or purchases were read. Try naming a plan amount and months left.",
+    monthlySuffix: "/mo",
+    monthsLeft: (n: number) => `${n} month${n === 1 ? "" : "s"} left`,
+    startsIn: (month: string) => `Starts ${month}`,
+    samplePrompt:
+      "SPayLater RM90 left 3 months, Atome RM150 left 5 months, Grab RM80 left 2 months",
+    samplePromptLabel: "Try batch voice",
+  },
 } as const;
