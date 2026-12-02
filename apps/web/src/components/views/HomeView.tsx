@@ -9,13 +9,21 @@ import {
   type YearMonth,
 } from "@safemonth/core";
 import {
+  answerBatchReaderQuestion,
   answerIntentQuestion,
+  type BatchScreenshotItem,
+  batchScreenshotsToPreviewPlans,
   type CompletionProvenance,
   confirmBatchStartMonth,
   draftBriefingNote,
+  estimateBatchVisionCalls,
+  extractPlanBatch,
   type FixRedMonthResult,
+  flagBatchDuplicates,
+  getNextBatchQuestion,
   intentToPlanDraft,
   intentToPurchase,
+  MAX_MULTI_SCREENSHOTS,
   type MessagePart,
   nextIntentQuestion,
   type ParsedIntent,
@@ -24,6 +32,7 @@ import {
   plansToPreviewPlans,
   type RoleRouting,
   runFixRedMonthAgent,
+  type ScreenshotInputItem,
   type VerifiedFix,
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
@@ -32,13 +41,16 @@ import { parseSetupForm, type SetupFormFields } from "../../manualForm";
 import {
   createSampleBatchIntentRouting,
   createSampleIntentRouting,
+  createSampleMultiScreenshotRouting,
   createSampleRouting,
+  SAMPLE_SCREENSHOT_ITEMS,
 } from "../../sample/sampleFlow";
 import { UI_STRINGS } from "../../strings";
 import { BatchPlanCards } from "../BatchPlanCards";
 import { BriefingCard } from "../BriefingCard";
 import { ConfirmPlanCard } from "../ConfirmPlanCard";
 import { HardshipLetterCard } from "../FeesAndDrafterPanel";
+import { MultiScreenshotCards } from "../MultiScreenshotCards";
 import { nextPlanId } from "../PlanForm";
 import { VerdictResultPanel } from "../VerdictResultPanel";
 import { VoiceInputButton, type VoiceInputStage } from "../VoiceInputButton";
@@ -162,16 +174,21 @@ export function HomeView({
 
   // Unified input state
   const [inputText, setInputText] = useState("");
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [queuedImages, setQueuedImages] = useState<ScreenshotInputItem[]>([]);
+  const [queuedTruncatedCount, setQueuedTruncatedCount] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [stage, setStage] = useState<HomeStage>("idle");
   const [asrStage, setAsrStage] = useState<VoiceInputStage>("idle");
   const [inputError, setInputError] = useState<string | null>(null);
 
-  // Parsed intent & batch draft state
+  // Parsed intent, voice batch, & multi-screenshot draft state
   const [intent, setIntent] = useState<ParsedIntent | null>(null);
   const [batchPlans, setBatchPlans] = useState<ParsedIntent[]>([]);
   const [batchTruncatedCount, setBatchTruncatedCount] = useState(0);
+  const [screenshotBatchItems, setScreenshotBatchItems] = useState<
+    BatchScreenshotItem[]
+  >([]);
+  const [screenshotTruncatedCount, setScreenshotTruncatedCount] = useState(0);
   const [separatedPurchaseNotice, setSeparatedPurchaseNotice] = useState<
     string | null
   >(null);
@@ -286,28 +303,54 @@ export function HomeView({
     onApplySetup(res.value);
   }
 
-  function handleScreenshotFile(file: File | undefined) {
-    if (!file || !file.type.startsWith("image/")) {
-      setImageUrl(null);
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setImageUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+  function handleScreenshotFiles(fileList: FileList | null | undefined) {
+    if (!fileList || fileList.length === 0) return;
+    const imageFiles = Array.from(fileList).filter((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (imageFiles.length === 0) return;
+
+    void Promise.all(
+      imageFiles.map(
+        (file, idx) =>
+          new Promise<ScreenshotInputItem | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              if (typeof reader.result === "string") {
+                resolve({
+                  id: `shot-${Date.now()}-${idx}`,
+                  label: file.name || `Screenshot ${idx + 1}`,
+                  imageUrl: reader.result,
+                });
+              } else {
+                resolve(null);
+              }
+            };
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+          }),
+      ),
+    ).then((loaded) => {
+      const valid = loaded.filter(
+        (item): item is ScreenshotInputItem => item !== null,
+      );
+      if (valid.length === 0) return;
+      setQueuedImages((prev) => {
+        const merged = [...prev, ...valid];
+        const excess = Math.max(0, merged.length - MAX_MULTI_SCREENSHOTS);
+        setQueuedTruncatedCount(excess);
+        return merged.slice(0, MAX_MULTI_SCREENSHOTS);
+      });
+    });
   }
 
-  async function runParse(overrideText?: string) {
+  async function runScreenshotBatch(
+    images: readonly ScreenshotInputItem[],
+    overflowCount = 0,
+  ) {
     setInputError(null);
     setConfirmedSavedNotice(null);
-    const activeText = overrideText ?? inputText;
-    if (!activeText.trim() && !imageUrl) {
-      setInputError("Speak, type a plan/purchase, or drop a screenshot first.");
-      return;
-    }
+    if (images.length === 0) return;
 
     const activeSetup = setup ?? {
       startMonth: "2026-12",
@@ -315,13 +358,86 @@ export function HomeView({
       fixedCostsSen: 250000,
       bufferSen: 50000,
     };
+    const activeRouting =
+      mode === "sample" ? createSampleMultiScreenshotRouting() : routing;
+    if (!activeRouting) {
+      setInputError(
+        "Live AI is unavailable right now. Switch to Sample mode or sign in.",
+      );
+      return;
+    }
 
-    const batchMode = !imageUrl && isLikelyBatchInput(activeText);
+    const truncated =
+      overflowCount + Math.max(0, images.length - MAX_MULTI_SCREENSHOTS);
+    const capped = images.slice(0, MAX_MULTI_SCREENSHOTS);
+
+    setBatchPlans([]);
+    setBatchTruncatedCount(0);
+    setSeparatedPurchaseNotice(null);
+    setIntent(null);
+    setHomeFixResult(null);
+    setHomeFixPreview(null);
+    setShowHardshipLetter(false);
+    setScreenshotTruncatedCount(truncated);
+    setScreenshotBatchItems(
+      capped.map((img) => ({
+        id: img.id,
+        label: img.label,
+        imageUrl: img.imageUrl,
+        status: "reading",
+      })),
+    );
+
+    setStage("reading");
+    try {
+      const result = await extractPlanBatch({
+        images: capped,
+        setup: activeSetup,
+        existingPlans: plans,
+        routing: activeRouting,
+        onItemUpdate: (_item, all) => {
+          setScreenshotBatchItems([...all]);
+        },
+      });
+      setStage("checking");
+      setScreenshotBatchItems(result.items);
+      setQueuedImages([]);
+      setQueuedTruncatedCount(0);
+    } catch {
+      setInputError("Could not read screenshots right now. Please retry.");
+    } finally {
+      setStage("idle");
+    }
+  }
+
+  async function runParse(overrideText?: string) {
+    setInputError(null);
+    setConfirmedSavedNotice(null);
+    const activeText = overrideText ?? inputText;
+    if (!activeText.trim() && queuedImages.length === 0) {
+      setInputError("Speak, type a plan/purchase, or drop screenshots first.");
+      return;
+    }
+
+    if (queuedImages.length > 0 && (queuedImages.length > 1 || !activeText.trim())) {
+      await runScreenshotBatch(queuedImages, queuedTruncatedCount);
+      return;
+    }
+
+    const firstImage = queuedImages[0]?.imageUrl ?? null;
+    const activeSetup = setup ?? {
+      startMonth: "2026-12",
+      incomeSen: 400000,
+      fixedCostsSen: 250000,
+      bufferSen: 50000,
+    };
+
+    const batchMode = !firstImage && isLikelyBatchInput(activeText);
     const activeRouting =
       mode === "sample"
         ? batchMode
           ? createSampleBatchIntentRouting(activeText)
-          : createSampleIntentRouting(activeText, Boolean(imageUrl))
+          : createSampleIntentRouting(activeText, Boolean(firstImage))
         : routing;
     if (!activeRouting) {
       setInputError(
@@ -334,8 +450,8 @@ export function HomeView({
     if (activeText.trim()) {
       parts.push({ type: "text", text: activeText.trim() });
     }
-    if (imageUrl) {
-      parts.push({ type: "image_url", imageUrl });
+    if (firstImage) {
+      parts.push({ type: "image_url", imageUrl: firstImage });
     }
 
     setStage("reading");
@@ -352,6 +468,8 @@ export function HomeView({
         setHomeFixPreview(null);
         setShowHardshipLetter(false);
         setCustomChipAnswer("");
+        setScreenshotBatchItems([]);
+        setScreenshotTruncatedCount(0);
 
         if (res.plans.length === 0 && res.purchases.length === 0) {
           setBatchPlans([]);
@@ -386,6 +504,8 @@ export function HomeView({
       setBatchPlans([]);
       setBatchTruncatedCount(0);
       setSeparatedPurchaseNotice(null);
+      setScreenshotBatchItems([]);
+      setScreenshotTruncatedCount(0);
       setIntent(parsed);
       setHomeFixResult(null);
       setHomeFixPreview(null);
@@ -448,15 +568,28 @@ export function HomeView({
     () => plansToPreviewPlans(batchPlans, "batch-preview"),
     [batchPlans],
   );
+  const screenshotPreviewPlans = useMemo(
+    () => batchScreenshotsToPreviewPlans(screenshotBatchItems, "shot-preview"),
+    [screenshotBatchItems],
+  );
+  const activeScreenshotQuestion = useMemo(
+    () => getNextBatchQuestion(screenshotBatchItems),
+    [screenshotBatchItems],
+  );
   const effectivePlansForPreview = useMemo(
     () =>
-      batchPreviewPlans.length > 0 ? [...plans, ...batchPreviewPlans] : plans,
-    [plans, batchPreviewPlans],
+      batchPreviewPlans.length > 0 || screenshotPreviewPlans.length > 0
+        ? [...plans, ...batchPreviewPlans, ...screenshotPreviewPlans]
+        : plans,
+    [plans, batchPreviewPlans, screenshotPreviewPlans],
   );
   const baselineSchedule = activeSetup ? buildSchedule(activeSetup, plans) : null;
   const livePreviewSchedule =
     homeFixPreview?.schedule ??
-    (activeSetup && (previewPurchase || batchPreviewPlans.length > 0)
+    (activeSetup &&
+    (previewPurchase ||
+      batchPreviewPlans.length > 0 ||
+      screenshotPreviewPlans.length > 0)
       ? buildSchedule(
           activeSetup,
           effectivePlansForPreview,
@@ -675,7 +808,7 @@ export function HomeView({
         onDrop={(e) => {
           e.preventDefault();
           setIsDragging(false);
-          handleScreenshotFile(e.dataTransfer.files?.[0]);
+          handleScreenshotFiles(e.dataTransfer.files);
         }}
       >
         <form onSubmit={handleSubmitBar} className="space-y-3">
@@ -689,7 +822,7 @@ export function HomeView({
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Speak, type (e.g. 4000 ringgit laptop for 1 year), or drop screenshot..."
+              placeholder="Speak, type (e.g. 4000 ringgit laptop for 1 year), or drop screenshots..."
               className="sm-input w-full min-w-0 sm:w-auto sm:flex-1 sm:basis-56"
             />
             <VoiceInputButton
@@ -707,12 +840,16 @@ export function HomeView({
               htmlFor="home-screenshot-input"
               className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-3 py-2 text-xs font-semibold text-[var(--sm-ink)] hover:bg-[var(--sm-surface-soft)] focus-within:outline-none focus-within:ring-2 focus-within:ring-[var(--accent-primary)]"
             >
-              Screenshot
+              Screenshots (up to 4)
               <input
                 id="home-screenshot-input"
                 type="file"
                 accept="image/*"
-                onChange={(e) => handleScreenshotFile(e.target.files?.[0])}
+                multiple
+                onChange={(e) => {
+                  handleScreenshotFiles(e.target.files);
+                  e.target.value = "";
+                }}
                 className="sr-only"
               />
             </label>
@@ -721,19 +858,64 @@ export function HomeView({
             </Button>
           </div>
 
-          {imageUrl && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-1.5 text-xs">
-              <span className="min-w-0 truncate font-medium text-[var(--sm-ink)]">
-                Screenshot ready for Vision extraction
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                compact
-                onClick={() => setImageUrl(null)}
-              >
-                Remove
-              </Button>
+          {queuedImages.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] p-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[var(--sm-ink)]">
+                  {UI_STRINGS.screenshots.quotaNotice(
+                    queuedImages.length,
+                    estimateBatchVisionCalls(queuedImages.length),
+                  )}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  compact
+                  onClick={() => {
+                    setQueuedImages([]);
+                    setQueuedTruncatedCount(0);
+                  }}
+                >
+                  {UI_STRINGS.screenshots.clearAll}
+                </Button>
+              </div>
+              <p className="text-[11px] text-[var(--sm-ink-muted)]">
+                {UI_STRINGS.screenshots.privacyNotice}
+              </p>
+              {queuedTruncatedCount > 0 && (
+                <p className="font-medium text-[var(--sm-amber-ink)]">
+                  {UI_STRINGS.screenshots.truncatedNotice(queuedTruncatedCount)}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {queuedImages.map((img) => (
+                  <div
+                    key={img.id}
+                    className="flex items-center gap-1.5 rounded-lg border border-[var(--sm-border)] bg-[var(--sm-surface)] p-1 pr-2"
+                  >
+                    <img
+                      src={img.imageUrl}
+                      alt={img.label}
+                      className="h-8 w-8 rounded object-cover"
+                    />
+                    <span className="max-w-[110px] truncate text-[11px] font-medium text-[var(--sm-ink)]">
+                      {img.label}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${img.label}`}
+                      onClick={() =>
+                        setQueuedImages((prev) =>
+                          prev.filter((item) => item.id !== img.id),
+                        )
+                      }
+                      className="rounded px-1 text-[11px] font-bold text-[var(--sm-ink-muted)] hover:text-[var(--sm-ink)]"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -754,6 +936,16 @@ export function HomeView({
                 {samplePrompt}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setQueuedImages([...SAMPLE_SCREENSHOT_ITEMS]);
+                void runScreenshotBatch(SAMPLE_SCREENSHOT_ITEMS);
+              }}
+              className="max-w-full whitespace-normal rounded-full border border-[var(--accent-primary)]/40 bg-[var(--sm-accent-soft)]/40 px-2.5 py-1.5 text-left text-[11px] font-semibold text-[var(--accent-primary)] hover:border-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            >
+              {UI_STRINGS.screenshots.sampleMultiLabel}
+            </button>
           </div>
         </form>
 
@@ -770,8 +962,8 @@ export function HomeView({
                 : asrStage === "transcribing"
                   ? "Stage 1/3: Transcribing audio (ILMU ASR)..."
                   : stage === "reading"
-                    ? imageUrl
-                      ? "Stage 2/3: Reading screenshot (ILMU Vision)..."
+                    ? queuedImages.length > 0 || screenshotBatchItems.length > 0
+                      ? "Stage 2/3: Reading screenshots (ILMU Vision)..."
                       : "Stage 2/3: Parsing intent & figures (GLM)..."
                     : "Stage 3/3: Checking 12-month math (Core Engine)..."}
             </span>
@@ -786,6 +978,60 @@ export function HomeView({
           <Notice tone="success">{confirmedSavedNotice}</Notice>
         )}
       </Card>
+
+      {(screenshotBatchItems.length > 0 || screenshotTruncatedCount > 0) && (
+        <MultiScreenshotCards
+          setup={setup}
+          existingPlans={plans}
+          items={screenshotBatchItems}
+          activeQuestion={activeScreenshotQuestion}
+          truncatedCount={screenshotTruncatedCount}
+          mode={mode}
+          onAnswerQuestion={(itemId, answer) =>
+            setScreenshotBatchItems((prev) =>
+              answerBatchReaderQuestion(prev, itemId, answer, plans),
+            )
+          }
+          onConfirmOne={(itemId, plan) => {
+            onPlanSaved(plan);
+            setScreenshotBatchItems((prev) =>
+              flagBatchDuplicates(
+                prev.filter((i) => i.id !== itemId),
+                [...plans, plan],
+              ),
+            );
+            setConfirmedSavedNotice(`Saved plan "${plan.name}" to your schedule.`);
+          }}
+          onConfirmAll={(confirmedPlans) => {
+            if (onPlansBatchSaved) {
+              onPlansBatchSaved(confirmedPlans);
+            } else {
+              confirmedPlans.forEach(onPlanSaved);
+            }
+            setScreenshotBatchItems([]);
+            setScreenshotTruncatedCount(0);
+            setQueuedImages([]);
+            setQueuedTruncatedCount(0);
+            setConfirmedSavedNotice(
+              `Saved ${confirmedPlans.length} plan${confirmedPlans.length === 1 ? "" : "s"} to your schedule.`,
+            );
+          }}
+          onRemoveItem={(itemId) =>
+            setScreenshotBatchItems((prev) =>
+              flagBatchDuplicates(
+                prev.filter((i) => i.id !== itemId),
+                plans,
+              ),
+            )
+          }
+          onClearAll={() => {
+            setScreenshotBatchItems([]);
+            setScreenshotTruncatedCount(0);
+            setQueuedImages([]);
+            setQueuedTruncatedCount(0);
+          }}
+        />
+      )}
 
       {batchPlans.length > 0 && (
         <BatchPlanCards
@@ -942,13 +1188,14 @@ export function HomeView({
                 draft={intentToPlanDraft(intent)}
                 {...(intent.provenance ? { provenance: intent.provenance } : {})}
                 originalText={inputText}
-                originalImageUrl={imageUrl}
+                originalImageUrl={queuedImages[0]?.imageUrl ?? null}
                 nextId={nextPlanId(plans)}
                 onConfirm={(plan) => {
                   onPlanSaved(plan);
                   setIntent(null);
                   setInputText("");
-                  setImageUrl(null);
+                  setQueuedImages([]);
+                  setQueuedTruncatedCount(0);
                   setConfirmedSavedNotice(`Saved plan "${plan.name}" to your schedule.`);
                 }}
                 onCancelToManual={() => setIntent(null)}

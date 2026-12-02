@@ -475,3 +475,94 @@ export function createSampleBatchIntentRouting(input: string): RoleRouting {
     drafter: { primary: provider, fallback: provider },
   };
 }
+
+function encodeSampleSvg(title: string, amount: string, term: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" rx="14" fill="#0f766e"/><text x="12" y="34" font-family="sans-serif" font-size="13" font-weight="bold" fill="#fff">${title}</text><text x="12" y="64" font-family="sans-serif" font-size="16" font-weight="bold" fill="#fef08a">${amount}</text><text x="12" y="88" font-family="sans-serif" font-size="12" fill="#ccfbf1">${term}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+export const SAMPLE_SCREENSHOT_ITEMS = [
+  {
+    id: "sample-shot-spay",
+    label: "spaylater.png",
+    imageUrl: encodeSampleSvg("SPayLater", "RM90/mo", "3 months left"),
+  },
+  {
+    id: "sample-shot-atome",
+    label: "atome.png",
+    imageUrl: encodeSampleSvg("Atome", "RM150/mo", "5 months left"),
+  },
+  {
+    id: "sample-shot-grab",
+    label: "grab.png",
+    imageUrl: encodeSampleSvg("Grab PayLater", "RM80/mo", "2 months left"),
+  },
+] as const;
+
+/**
+ * Deterministic offline multi-screenshot routing for Sample mode (zero network requests).
+ */
+export function createSampleMultiScreenshotRouting(): RoleRouting {
+  const provider = {
+    name: "sample-multi-vision",
+    capabilities: {
+      image: true,
+      jsonMode: true,
+      toolCalling: true,
+      temperature: true,
+    },
+    async complete(req: {
+      messages: ReadonlyArray<{ content: unknown }>;
+    }) {
+      const content = req.messages[0]?.content;
+      const imgPart = Array.isArray(content)
+        ? (content as Array<{ type?: string; imageUrl?: string }>).find(
+            (p) => p.type === "image_url",
+          )
+        : undefined;
+      const url = decodeURIComponent(imgPart?.imageUrl ?? "").toLowerCase();
+
+      let plan = {
+        name: { value: "Sample plan", sourceText: "Sample plan" },
+        monthlyAmount: { value: "RM600", sourceText: "RM600" },
+        remainingInstalments: { value: "4", sourceText: "4" },
+        firstDueMonth: { value: "2026-12", sourceText: "2026-12" },
+      };
+
+      if (url.includes("spaylater")) {
+        plan = {
+          name: { value: "SPayLater", sourceText: "SPayLater" },
+          monthlyAmount: { value: "RM90", sourceText: "RM90" },
+          remainingInstalments: { value: "3", sourceText: "3 months left" },
+          firstDueMonth: { value: "2026-12", sourceText: "2026-12" },
+        };
+      } else if (url.includes("atome")) {
+        plan = {
+          name: { value: "Atome", sourceText: "Atome" },
+          monthlyAmount: { value: "RM150", sourceText: "RM150" },
+          remainingInstalments: { value: "5", sourceText: "5 months left" },
+          firstDueMonth: { value: "2026-12", sourceText: "2026-12" },
+        };
+      } else if (url.includes("grab")) {
+        plan = {
+          name: { value: "Grab PayLater", sourceText: "Grab PayLater" },
+          monthlyAmount: { value: "RM80", sourceText: "RM80" },
+          remainingInstalments: { value: "2", sourceText: "2 months left" },
+          firstDueMonth: { value: "2026-12", sourceText: "2026-12" },
+        };
+      }
+
+      return {
+        text: JSON.stringify({ plans: [plan] }),
+      };
+    },
+  };
+
+  return {
+    reader: { primary: provider, fallback: provider },
+    agent: { primary: provider, fallback: provider },
+    constraints: { primary: provider, fallback: provider },
+    fees: { primary: provider, fallback: provider },
+    drafter: { primary: provider, fallback: provider },
+  };
+}

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { buildSchedule, type Setup } from "@safemonth/core";
 import type { ParsedIntent } from "@safemonth/ai";
+import { BatchPlanCards } from "./components/BatchPlanCards";
 
 const SETUP: Setup = {
   incomeSen: 400000,
@@ -47,11 +48,7 @@ function makeBatchPlan(
 }
 
 describe("Stage 2 BatchPlanCards UI", () => {
-  it("BATCH-UI-01: disables Confirm all while any card has flagged fields, renders batch start chip and truncation notice, and unlocks once cleared", async () => {
-    const mod = (await import("./components/BatchPlanCards" as string)) as {
-      BatchPlanCards: React.ComponentType<Record<string, unknown>>;
-    };
-
+  it("BATCH-UI-01: disables Confirm all while any card has flagged fields, renders batch start chip and truncation notice, and unlocks once cleared", () => {
     const flaggedPlans = [
       makeBatchPlan("SPayLater", 9000, 3, true),
       makeBatchPlan("Atome", 15000, 5, true),
@@ -59,7 +56,7 @@ describe("Stage 2 BatchPlanCards UI", () => {
     ];
 
     const flaggedHtml = renderToStaticMarkup(
-      createElement(mod.BatchPlanCards, {
+      createElement(BatchPlanCards, {
         setup: SETUP,
         existingPlans: [],
         batchPlans: flaggedPlans,
@@ -85,7 +82,7 @@ describe("Stage 2 BatchPlanCards UI", () => {
       makeBatchPlan("Atome", 15000, 5, false),
     ];
     const readyHtml = renderToStaticMarkup(
-      createElement(mod.BatchPlanCards, {
+      createElement(BatchPlanCards, {
         setup: SETUP,
         existingPlans: [],
         batchPlans: resolvedPlans,

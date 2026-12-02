@@ -91,6 +91,7 @@ export {
 
 export {
   answerReaderQuestion,
+  computeVoiImpact,
   extractPlan,
   hasExtractedCoreValues,
   type ExtractPlanRequest,
@@ -102,6 +103,25 @@ export {
   type ReaderQuestion,
   type ReaderSession,
 } from "./reader";
+export {
+  answerBatchReaderQuestion,
+  batchScreenshotsToPreviewPlans,
+  canConfirmAllBatchScreenshots,
+  estimateBatchVisionCalls,
+  extractPlanBatch,
+  flagBatchDuplicates,
+  getNextBatchQuestion,
+  MAX_MULTI_SCREENSHOTS,
+  MAX_SCREENSHOT_CONCURRENCY,
+  VISION_CALLS_PER_IMAGE,
+  type BatchDuplicateMatch,
+  type BatchQuestionTarget,
+  type BatchScreenshotItem,
+  type ExtractPlanBatchRequest,
+  type ExtractPlanBatchResult,
+  type ScreenshotInputItem,
+  type ScreenshotStatus,
+} from "./readerBatch";
 
 export {
   AGENT_PROMPT_VERSION,

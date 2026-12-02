@@ -144,6 +144,7 @@ export type ExtractPlanResult =
         | "too_many_missing_fields"
         | "arithmetic_failed_twice"
         | "too_many_questions";
+      errorCode?: string;
       partialDraft?: PlanDraft;
       provenance?: CompletionProvenance;
     };
@@ -455,7 +456,7 @@ function makeCandidatePlan(
   };
 }
 
-function computeVoiImpact(
+export function computeVoiImpact(
   setup: Setup,
   existingPlans: readonly Plan[],
   values: PlanDraftValues,
@@ -632,6 +633,7 @@ export async function extractPlan(
   let anyProviderSucceeded = false;
   let uncalibrated = false;
   let provenance: CompletionProvenance | undefined;
+  let lastErrorCode: string | undefined;
 
   for (let i = 0; i < SAMPLE_COUNT; i += 1) {
     try {
@@ -660,7 +662,8 @@ export async function extractPlan(
       if (parsed.success && parsed.data.plans[0]) {
         validSamples.push(parsed.data.plans[0]);
       }
-    } catch {
+    } catch (err) {
+      lastErrorCode = err instanceof Error ? err.message : "provider_failed";
       // Failed sample lowers agreement or contributes to parse failure check.
     }
   }
@@ -669,6 +672,7 @@ export async function extractPlan(
     return {
       status: "manual_form",
       reason: "provider_failed",
+      ...(lastErrorCode ? { errorCode: lastErrorCode } : {}),
       ...(provenance ? { provenance } : {}),
     };
   }

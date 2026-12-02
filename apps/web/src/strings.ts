@@ -81,4 +81,33 @@ export const UI_STRINGS = {
       "SPayLater RM90 left 3 months, Atome RM150 left 5 months, Grab RM80 left 2 months",
     samplePromptLabel: "Try batch voice",
   },
+  screenshots: {
+    sectionTitle: "Screenshot batch",
+    previewBadge: "Preview, nothing saved",
+    quotaNotice: (imageCount: number, maxCalls: number) =>
+      `${imageCount} screenshot${imageCount === 1 ? "" : "s"} queued · uses up to ${maxCalls} AI vision checks (max 4 images, 3 checks each).`,
+    privacyNotice:
+      "Screenshots stay in memory only for reading and are never stored by SafeMonth.",
+    truncatedNotice: (extraCount: number) =>
+      `Kept the first 4 screenshots; ${extraCount} extra ${extraCount === 1 ? "image was" : "images were"} not queued.`,
+    statusLabels: {
+      reading: "Reading…",
+      done: "Done",
+      needs_question: "Needs a question",
+      not_a_plan: "not a plan",
+      failed: "Failed",
+    },
+    duplicateBadge: "Possible duplicate",
+    duplicateHintBatch: (label: string) =>
+      `Matches ${label} earlier in this batch — remove duplicate before confirming all.`,
+    duplicateHintExisting: (name: string) =>
+      `Matches saved plan "${name}" — remove duplicate before confirming all.`,
+    confirmAll: "Confirm all",
+    confirmOne: "Confirm",
+    removeImage: "Remove",
+    clearAll: "Clear all",
+    questionHeading: "Quick check before saving",
+    answerPlaceholder: "Type a value or tap a chip",
+    sampleMultiLabel: "Try 3 app screenshots",
+  },
 } as const;

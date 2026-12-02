@@ -210,3 +210,18 @@ Supports speaking several existing plans (and/or a new purchase) in one utteranc
   - `BATCH-03`: one plan + one purchase in one sentence -> 1 plan card + 1 separate what-if purchase item.
   - `BATCH-04`: `> 6` items -> first 6 kept, `truncatedCount > 0` notifies user the rest were not read.
   - `BATCH-05`: gibberish -> empty `items` / zero cards, no invented fields.
+
+## Multi-Screenshot Reader (`extractPlanBatch`)
+Supports dropping up to 4 screenshots at once and extracting each through `extractPlan` (3-sample self-consistency + core normaliser + VOI questions):
+- **Caps & Concurrency:** Maximum `4` images per batch (`truncatedCount` reports excess), executed with bounded concurrency `<= 2` at a time.
+- **Fault Isolation:** Per-image failures (malformed JSON / non-plan image / `429` quota limit / provider failure) update only that screenshot's status (`"reading"`, `"done"`, `"needs_question"`, `"not_a_plan"`, `"failed"` with a calm reason) and never block or abort other images.
+- **Duplicate Detection:** Drafts matching another draft in the batch or a saved plan in `existingPlans` (same normalised plan name, monthly sen, remaining instalments, and first due month) are flagged (`duplicateOf`) so `"Confirm all"` stays disabled until resolved/removed.
+- **Cross-Batch VOI Questions:** Multiple `"needs_question"` items are scored globally via core `buildSchedule` VOI sensitivity (`getNextBatchQuestion`) and clarified one at a time beside the corresponding screenshot thumbnail (`answerBatchReaderQuestion`).
+- **Quota & Privacy:** Pre-upload notice states call multiplier (up to 3 AI checks per image, max 12 for 4 images) and states screenshots remain in memory only and are never saved to storage.
+- **Spec cases (`SLICE-18-MULTI-SCREENSHOT` & `SLICE-18-MULTI-UI`):**
+  - `MULTI-01`: 3 screenshots run concurrently (`peakInFlight <= 2`) and return 3 independent `"done"` drafts with thumbnails & provenance.
+  - `MULTI-02`: One `429` (`quota_exceeded`) or `"not_a_plan"` screenshot does not block remaining healthy screenshots.
+  - `MULTI-03`: `> 4` images caps processing at 4 and reports `truncatedCount`.
+  - `MULTI-04`: Matching plan across two screenshots (or vs `existingPlans`) flags duplicate and keeps `Confirm all` disabled until removed.
+  - `MULTI-05`: Cross-batch VOI ranking asks the higher-impact question first and resolves it cleanly into `"done"`.
+  - `MULTI-UI-01`: `MultiScreenshotCards` displays per-image thumbnails + status pills, quota/privacy copy, duplicate badges, gated `Confirm all`, and `"Preview, nothing saved"` 12-month impact strip.
