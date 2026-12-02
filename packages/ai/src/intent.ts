@@ -163,6 +163,181 @@ function sourceAppearsInInput(
   return normalizeWhitespaceLower(userText).includes(cleanSource);
 }
 
+const SPOKEN_UNITS: Readonly<Record<string, number>> = {
+  sifar: 0,
+  kosong: 0,
+  zero: 0,
+  satu: 1,
+  se: 1,
+  one: 1,
+  dua: 2,
+  two: 2,
+  tiga: 3,
+  three: 3,
+  empat: 4,
+  four: 4,
+  lima: 5,
+  five: 5,
+  enam: 6,
+  six: 6,
+  tujuh: 7,
+  seven: 7,
+  lapan: 8,
+  delapan: 8,
+  eight: 8,
+  sembilan: 9,
+  nine: 9,
+  sepuluh: 10,
+  ten: 10,
+  sebelas: 11,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+  twenty: 20,
+  thirty: 30,
+  forty: 40,
+  fifty: 50,
+  sixty: 60,
+  seventy: 70,
+  eighty: 80,
+  ninety: 90,
+};
+
+const SPOKEN_SKIP_TOKENS = new Set<string>([
+  "and",
+  "dan",
+  "ringgit",
+  "rm",
+  "myr",
+  "sen",
+  "cent",
+  "cents",
+  "bulan",
+  "bln",
+  "month",
+  "months",
+  "mo",
+  "mos",
+  "tahun",
+  "thn",
+  "year",
+  "years",
+  "yr",
+  "yrs",
+  "more",
+  "lebih",
+  "x",
+]);
+
+const SPOKEN_A_FOLLOWERS = new Set<string>([
+  "hundred",
+  "thousand",
+  "million",
+  "year",
+  "years",
+  "yr",
+  "yrs",
+  "month",
+  "months",
+  "mo",
+  "mos",
+]);
+
+/**
+ * Deterministically parse Malay & English spoken number words into an integer
+ * (e.g., "dua ribu ringgit" -> 2000, "seribu lima ratus" -> 1500, "dua belas bulan" -> 12).
+ * Returns null if no spoken number words are present.
+ */
+export function parseSpokenNumberWords(text: string): number | null {
+  const normalized = text
+    .toLowerCase()
+    .replace(/-/g, " ")
+    .replace(/\bseribu\b/g, "satu ribu")
+    .replace(/\bseratus\b/g, "satu ratus")
+    .replace(/\bsetahun\b/g, "satu tahun")
+    .replace(/\bsebulan\b/g, "satu bulan")
+    .replace(/[^a-z\s]/g, " ")
+    .trim();
+
+  if (!normalized) return null;
+  const tokens = normalized.split(/\s+/);
+
+  let total = 0;
+  let current = 0;
+  let started = false;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    if (tok === "a") {
+      const next = tokens[i + 1];
+      if (next && SPOKEN_A_FOLLOWERS.has(next)) {
+        current += 1;
+        started = true;
+        continue;
+      }
+      if (started) break;
+      continue;
+    }
+
+    const unit = SPOKEN_UNITS[tok];
+    if (unit !== undefined) {
+      current += unit;
+      started = true;
+      continue;
+    }
+
+    if (tok === "belas") {
+      const digit = current % 10;
+      if (!started || digit < 1 || digit > 9) break;
+      current = current - digit + digit + 10;
+      continue;
+    }
+
+    if (tok === "puluh") {
+      const digit = current % 10;
+      if (!started || digit < 1 || digit > 9) break;
+      current = current - digit + digit * 10;
+      continue;
+    }
+
+    if (tok === "ratus" || tok === "hundred") {
+      current = (current === 0 ? 1 : current) * 100;
+      started = true;
+      continue;
+    }
+
+    if (tok === "ribu" || tok === "thousand") {
+      total += (current === 0 ? 1 : current) * 1000;
+      current = 0;
+      started = true;
+      continue;
+    }
+
+    if (tok === "juta" || tok === "million") {
+      total += (current === 0 ? 1 : current) * 1_000_000;
+      current = 0;
+      started = true;
+      continue;
+    }
+
+    if (SPOKEN_SKIP_TOKENS.has(tok)) {
+      continue;
+    }
+
+    if (started) {
+      break;
+    }
+  }
+
+  return started ? total + current : null;
+}
+
 function extractMoneyCandidateFromSource(sourceText: string): string | null {
   const clean = sourceText.trim();
   if (!clean) return null;
@@ -172,6 +347,15 @@ function extractMoneyCandidateFromSource(sourceText: string): string | null {
   return match ? match[0] : null;
 }
 
+function parseSpokenMoneySen(sourceText: string): number | null {
+  const spoken = parseSpokenNumberWords(sourceText);
+  if (spoken === null) return null;
+  const onlySen =
+    /\b(?:sen|cents?)\b/i.test(sourceText) &&
+    !/\b(?:rm|myr|ringgit)\b/i.test(sourceText);
+  return onlySen ? spoken : spoken * 100;
+}
+
 function parseVerifiedMoney(
   raw: RawField | undefined,
   userText: string | null,
@@ -179,16 +363,24 @@ function parseVerifiedMoney(
 ): IntentField<number> | null {
   if (!raw || raw.value === null) return null;
   const parsed = normaliseMoney(raw.value);
-  if (!parsed.ok) return null;
-  if (allowZero ? parsed.value < 0 : parsed.value <= 0) return null;
+  const parsedSen = parsed.ok
+    ? parsed.value
+    : parseSpokenMoneySen(raw.value);
+  if (parsedSen === null) return null;
+  if (allowZero ? parsedSen < 0 : parsedSen <= 0) return null;
 
   if (!sourceAppearsInInput(raw.sourceText, userText)) return null;
   const sourceToken = extractMoneyCandidateFromSource(raw.sourceText);
-  if (!sourceToken) return null;
-  const sourceNorm = normaliseMoney(sourceToken);
-  if (!sourceNorm.ok || sourceNorm.value !== parsed.value) return null;
+  if (sourceToken) {
+    const sourceNorm = normaliseMoney(sourceToken);
+    if (!sourceNorm.ok || sourceNorm.value !== parsedSen) return null;
+    return { value: parsedSen, sourceText: raw.sourceText };
+  }
 
-  return { value: parsed.value, sourceText: raw.sourceText };
+  const spokenSen = parseSpokenMoneySen(raw.sourceText);
+  if (spokenSen === null || spokenSen !== parsedSen) return null;
+
+  return { value: parsedSen, sourceText: raw.sourceText };
 }
 
 function parseTenureMonths(rawText: string): number | null {
@@ -212,6 +404,12 @@ function parseTenureMonths(rawText: string): number | null {
   if (monthMatch?.[1]) {
     const val = Number.parseInt(monthMatch[1], 10);
     return Number.isInteger(val) && val >= 1 ? val : null;
+  }
+
+  const spoken = parseSpokenNumberWords(clean);
+  if (spoken !== null && spoken >= 1) {
+    const isYears = /\b(?:years?|yrs?|tahun|thn|setahun)\b/i.test(clean);
+    return isYears ? spoken * 12 : spoken;
   }
 
   return null;

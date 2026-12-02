@@ -6,6 +6,7 @@ import {
   intentToPurchase,
   nextIntentQuestion,
   parseIntent,
+  parseSpokenNumberWords,
 } from "./index";
 import { createMockProvider } from "./providers/mock";
 import type { RoleRouting } from "./provider";
@@ -279,5 +280,51 @@ describe("SLICE-17 Step 2 spec cases: parseIntent & chip questions", () => {
     // Missing plan field remains flagged in intentToPlanDraft so confirm card blocks auto-save
     const planDraft = intentToPlanDraft(safeFallback);
     expect(planDraft.flaggedFields).toContain("monthlyAmount");
+  });
+
+  it("INTENT-06: retains spoken Malay/English number words from ASR transcripts without dropping amount or term", async () => {
+    expect(parseSpokenNumberWords("dua ribu ringgit")).toBe(2000);
+    expect(parseSpokenNumberWords("seribu lima ratus")).toBe(1500);
+    expect(parseSpokenNumberWords("dua ratus lima puluh")).toBe(250);
+    expect(parseSpokenNumberWords("dua belas bulan")).toBe(12);
+    expect(parseSpokenNumberWords("setahun")).toBe(1);
+    expect(parseSpokenNumberWords("dua tahun")).toBe(2);
+    expect(parseSpokenNumberWords("twenty four months")).toBe(24);
+    expect(parseSpokenNumberWords("I want a laptop")).toBeNull();
+
+    const text =
+      "nak beli laptop dua ribu ringgit boleh i buat installment dua belas bulan";
+    const mock = createMockProvider({
+      responses: [
+        {
+          text: JSON.stringify({
+            kind: "purchase",
+            fields: {
+              name: { value: "laptop", sourceText: "laptop" },
+              amount: { value: "2000", sourceText: "dua ribu ringgit" },
+              method: { value: "instalment", sourceText: "installment" },
+              n: { value: "12", sourceText: "dua belas bulan" },
+              month: { value: null, sourceText: "" },
+              totalInterest: { value: null, sourceText: "" },
+              monthlyAmount: { value: null, sourceText: "" },
+              remainingInstalments: { value: null, sourceText: "" },
+              firstDueMonth: { value: null, sourceText: "" },
+            },
+          }),
+        },
+      ],
+    });
+
+    const parsed = await parseIntent({
+      input: text,
+      setup: FIXTURE_SETUP,
+      routing: makeIntentRouting(mock),
+    });
+
+    expect(parsed.kind).toBe("purchase");
+    expect(parsed.fields.name.value).toBe("laptop");
+    expect(parsed.fields.amountSen.value).toBe(200000);
+    expect(parsed.missing).not.toContain("amountSen");
+    expect(parsed.fields.n.value).toBe(12);
   });
 });

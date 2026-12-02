@@ -65,6 +65,7 @@ export {
   intentToPurchase,
   nextIntentQuestion,
   parseIntent,
+  parseSpokenNumberWords,
   type IntentField,
   type IntentKind,
   type IntentQuestion,

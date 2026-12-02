@@ -25,6 +25,9 @@ interface FeeCheckerCardProps {
 /**
  * Terms Fee Flags checker card — shows verified quoted clauses and conditions only.
  */
+export const SAMPLE_BNPL_TERMS_CLAUSE =
+  "A late payment fee of RM10 applies if payment is received after the due date. Repeated missed instalments may incur an RM25 reactivation charge until overdue amounts are cleared.";
+
 export function FeeCheckerCard({
   routing,
   mode,
@@ -32,9 +35,7 @@ export function FeeCheckerCard({
   planName,
   onClose,
 }: FeeCheckerCardProps) {
-  const [termsText, setTermsText] = useState(
-    "A late payment fee of RM10 applies if payment is received after the due date.",
-  );
+  const [termsText, setTermsText] = useState("");
   const [feeResult, setFeeResult] = useState<FeeAnalysisResult | null>(
     initialFeeResult,
   );
@@ -88,18 +89,34 @@ export function FeeCheckerCard({
       </div>
 
       <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--sm-ink-muted)]">
+            Paste your plan&apos;s Terms &amp; Conditions text below
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setTermsText(SAMPLE_BNPL_TERMS_CLAUSE);
+              setFeeError(null);
+            }}
+            className="rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--sm-ink-muted)] hover:border-[var(--sm-border-strong)] hover:text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)]"
+          >
+            Try sample T&amp;C
+          </button>
+        </div>
         <textarea
           rows={4}
           aria-label="Terms and conditions text"
           value={termsText}
           onChange={(e) => setTermsText(e.target.value)}
+          placeholder="e.g. A late payment fee of RM10 applies if payment is received after the due date."
           className="sm-input w-full resize-y"
         />
         <Button
           type="button"
           variant="primary"
           compact
-          disabled={feeBusy}
+          disabled={feeBusy || !termsText.trim()}
           onClick={handleAnalyzeFees}
         >
           {feeBusy ? "Checking clauses..." : "Flag Fees in Terms"}

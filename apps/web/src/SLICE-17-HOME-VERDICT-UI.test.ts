@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { buildSchedule, type YearMonth } from "@safemonth/core";
 import samplePlans from "../../../data/sample-plans.json";
+import { FeeCheckerCard } from "./components/FeesAndDrafterPanel";
 import { ProvenanceChain } from "./components/ProvenanceBadge";
 import { NAV_ITEMS, tabFromPathname } from "./components/layout/AppShell";
 import { DashboardView } from "./components/views/DashboardView";
@@ -187,5 +188,22 @@ describe("SLICE-17 Add & check, verdict-first diff, Overview cleanup, and polish
     );
     expect(css).toContain("prefers-reduced-motion: reduce");
     expect(css).toContain(".sm-skeleton");
+  });
+
+  it("FEES-UI-01: FeeCheckerCard starts empty with placeholder, Try sample T&C pill, and disables submit until text is entered", () => {
+    const html = renderToStaticMarkup(
+      createElement(FeeCheckerCard, {
+        routing: null,
+        mode: "sample",
+        planName: "Sample phone plan",
+      }),
+    );
+
+    expect(html).toContain(
+      'placeholder="e.g. A late payment fee of RM10 applies if payment is received after the due date."',
+    );
+    expect(html).toContain(">Try sample T&amp;C</button>");
+    expect(html).toMatch(/disabled=""[^>]*>Flag Fees in Terms<\/button>/);
+    expect(html).not.toMatch(/>A late payment fee of RM10 applies/);
   });
 });
