@@ -85,6 +85,12 @@ export const MODEL_CAPABILITIES: Record<IlmuModelId, ModelCapabilities> = {
  * Single source of truth for per-role ILMU models and cascade allowance.
  * Model names live ONLY here, never inside orchestrator or proxy logic.
  */
+/**
+ * Primary model for text-only `reader` requests (no image attachment).
+ * Image `reader` requests route to `ROLE_MODEL_CONFIG.reader.primary` (`ilmu-vision-v1.3`).
+ */
+export const READER_TEXT_PRIMARY_MODEL: IlmuModelId = "ilmu-glm-5.3-flash";
+
 export const ROLE_MODEL_CONFIG: Record<ModelRole, RoleModelSpec> = {
   reader: {
     primary: "ilmu-vision-v1.3",

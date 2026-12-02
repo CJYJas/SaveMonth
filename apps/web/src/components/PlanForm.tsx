@@ -1,13 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Plan } from "@safemonth/core";
-import { formatSenToRM } from "../format";
+import type { PlanDraft } from "@safemonth/ai";
+import { formatSenInput, formatSenToRM } from "../format";
 import { parsePlanForm, type PlanFormFields } from "../manualForm";
 import { Button, Card, Mascot, Notice } from "./ui";
+
+export interface PlanFormPrefill {
+  seq: number;
+  draft: PlanDraft;
+  notice: string;
+}
 
 interface PlanFormProps {
   plans: readonly Plan[];
   onAddPlan: (plan: Plan) => void;
   onRemovePlan: (id: string) => void;
+  prefill?: PlanFormPrefill | null;
+  onClearPrefill?: () => void;
 }
 
 const INITIAL_FIELDS: PlanFormFields = {
@@ -29,12 +38,87 @@ export function nextPlanId(plans: readonly Plan[]): string {
   return `plan-${maxSeq + 1}`;
 }
 
-export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
-  const [fields, setFields] = useState<PlanFormFields>(INITIAL_FIELDS);
+const PLAN_FIELD_DEFS: ReadonlyArray<{
+  key: keyof PlanFormFields;
+  id: string;
+  label: string;
+  placeholder: string;
+}> = [
+  {
+    key: "name",
+    id: "plan-name",
+    label: "Plan Name",
+    placeholder: "e.g. Sample phone plan",
+  },
+  {
+    key: "monthlyAmount",
+    id: "plan-monthly",
+    label: "Monthly Amount (RM)",
+    placeholder: "e.g. 600 or RM600",
+  },
+  {
+    key: "remainingInstalments",
+    id: "plan-instalments",
+    label: "Remaining Instalments",
+    placeholder: "e.g. 4",
+  },
+  {
+    key: "firstDueMonth",
+    id: "plan-due",
+    label: "First Due Month",
+    placeholder: "e.g. 2026-12",
+  },
+];
+
+function draftToFormFields(draft: PlanDraft): PlanFormFields {
+  const v = draft.values;
+  const tenure = v.remainingInstalments ?? v.totalInstalments;
+  return {
+    name: v.name ?? "",
+    monthlyAmount:
+      v.monthlyAmountSen !== null ? formatSenInput(v.monthlyAmountSen) : "",
+    remainingInstalments: tenure !== null ? String(tenure) : "",
+    firstDueMonth: v.firstDueMonth ?? "",
+  };
+}
+
+function buildPrefillMeta(prefill: PlanFormPrefill) {
+  return {
+    notice: prefill.notice,
+    totalAmountSen: prefill.draft.values.totalAmountSen,
+    provider: prefill.draft.values.provider ?? null,
+  };
+}
+
+export function PlanForm({
+  plans,
+  onAddPlan,
+  onRemovePlan,
+  prefill = null,
+  onClearPrefill,
+}: PlanFormProps) {
+  const [fields, setFields] = useState<PlanFormFields>(() =>
+    prefill ? draftToFormFields(prefill.draft) : INITIAL_FIELDS,
+  );
   const [errors, setErrors] = useState<
     Partial<Record<keyof PlanFormFields, string>>
   >({});
   const [dateNotice, setDateNotice] = useState<string | null>(null);
+  const [prefillActive, setPrefillActive] = useState(() => prefill !== null);
+  const [prefillMeta, setPrefillMeta] = useState<{
+    notice: string;
+    totalAmountSen: number | null;
+    provider: string | null;
+  } | null>(() => (prefill ? buildPrefillMeta(prefill) : null));
+
+  useEffect(() => {
+    if (!prefill) return;
+    setFields(draftToFormFields(prefill.draft));
+    setErrors({});
+    setDateNotice(null);
+    setPrefillActive(true);
+    setPrefillMeta(buildPrefillMeta(prefill));
+  }, [prefill?.seq]);
 
   function updateField(key: keyof PlanFormFields, value: string) {
     setFields((prev) => ({ ...prev, [key]: value }));
@@ -51,6 +135,9 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
     }
 
     setErrors({});
+    setPrefillActive(false);
+    setPrefillMeta(null);
+    onClearPrefill?.();
     setDateNotice(
       res.assumptions.firstDueMonth?.length
         ? `Interpreted due month as ${res.value.firstDueMonth} (${res.assumptions.firstDueMonth.join(", ")}).`
@@ -69,97 +156,64 @@ export function PlanForm({ plans, onAddPlan, onRemovePlan }: PlanFormProps) {
         Add each active instalment or BNPL plan.
       </p>
 
+      {prefillMeta && (
+        <Notice tone="info" className="mt-4">
+          <span>{prefillMeta.notice}</span>
+          {(prefillMeta.totalAmountSen !== null || prefillMeta.provider) && (
+            <span className="mt-1 block text-xs opacity-90">
+              {[
+                prefillMeta.totalAmountSen !== null
+                  ? `Detected total amount: ${formatSenToRM(prefillMeta.totalAmountSen)}`
+                  : null,
+                prefillMeta.provider
+                  ? `Detected provider: ${prefillMeta.provider}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          )}
+        </Notice>
+      )}
+
       <form onSubmit={handleSubmit} className="mt-4" noValidate>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="plan-name"
-              className="block text-sm font-semibold text-[var(--sm-ink)]"
-            >
-              Plan Name
-            </label>
-            <input
-              id="plan-name"
-              type="text"
-              value={fields.name}
-              onChange={(e) => updateField("name", e.target.value)}
-              placeholder="e.g. Sample phone plan"
-              className="sm-input mt-1.5 w-full"
-            />
-            {errors.name && (
-              <p className="mt-1 text-xs font-medium text-[var(--sm-red-ink)]">
-                {errors.name}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label
-              htmlFor="plan-monthly"
-              className="block text-sm font-semibold text-[var(--sm-ink)]"
-            >
-              Monthly Amount (RM)
-            </label>
-            <input
-              id="plan-monthly"
-              type="text"
-              value={fields.monthlyAmount}
-              onChange={(e) => updateField("monthlyAmount", e.target.value)}
-              placeholder="e.g. 600 or RM600"
-              className="sm-input mt-1.5 w-full"
-            />
-            {errors.monthlyAmount && (
-              <p className="mt-1 text-xs font-medium text-[var(--sm-red-ink)]">
-                {errors.monthlyAmount}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label
-              htmlFor="plan-instalments"
-              className="block text-sm font-semibold text-[var(--sm-ink)]"
-            >
-              Remaining Instalments
-            </label>
-            <input
-              id="plan-instalments"
-              type="text"
-              value={fields.remainingInstalments}
-              onChange={(e) =>
-                updateField("remainingInstalments", e.target.value)
-              }
-              placeholder="e.g. 4"
-              className="sm-input mt-1.5 w-full"
-            />
-            {errors.remainingInstalments && (
-              <p className="mt-1 text-xs font-medium text-[var(--sm-red-ink)]">
-                {errors.remainingInstalments}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label
-              htmlFor="plan-due"
-              className="block text-sm font-semibold text-[var(--sm-ink)]"
-            >
-              First Due Month
-            </label>
-            <input
-              id="plan-due"
-              type="text"
-              value={fields.firstDueMonth}
-              onChange={(e) => updateField("firstDueMonth", e.target.value)}
-              placeholder="e.g. 2026-12"
-              className="sm-input mt-1.5 w-full"
-            />
-            {errors.firstDueMonth && (
-              <p className="mt-1 text-xs font-medium text-[var(--sm-red-ink)]">
-                {errors.firstDueMonth}
-              </p>
-            )}
-          </div>
+          {PLAN_FIELD_DEFS.map((def) => {
+            const isMissing = prefillActive && fields[def.key].trim() === "";
+            return (
+              <div key={def.key}>
+                <label
+                  htmlFor={def.id}
+                  className="block text-sm font-semibold text-[var(--sm-ink)]"
+                >
+                  {def.label}
+                  {isMissing && (
+                    <span className="ml-2 inline-block rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
+                      Missing — required
+                    </span>
+                  )}
+                </label>
+                <input
+                  id={def.id}
+                  type="text"
+                  value={fields[def.key]}
+                  onChange={(e) => updateField(def.key, e.target.value)}
+                  placeholder={def.placeholder}
+                  data-missing-required={isMissing ? "true" : undefined}
+                  className={
+                    isMissing
+                      ? "sm-input mt-1.5 w-full border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)]/45 ring-2 ring-[var(--sm-amber-border)]/60"
+                      : "sm-input mt-1.5 w-full"
+                  }
+                />
+                {errors[def.key] && (
+                  <p className="mt-1 text-xs font-medium text-[var(--sm-red-ink)]">
+                    {errors[def.key]}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {dateNotice && (

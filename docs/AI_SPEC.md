@@ -137,5 +137,55 @@ Supports users who already have overdue amounts without inventing numbers or col
 - **Engine wrapper:** `solveBehindProposals(setup, plans, overdueAmountSen)` wraps `solvePurchase` (`{ name: "Overdue amount", amountSen }`), filtering start months to `setup.startMonth..setup.startMonth+2`, ranking by earliest start then shorter term (`1, 3, 6, 12`), and attaching `tightMonths` (amber affected months). See `ENGINE_SPEC.md` (`MODEB-01..03`).
 - **No late-fee estimation:** a fee may be referenced only if `analyzeFees` (Role 4) produced a verified, quoted clause.
 - **Issuer-decides notice & empty state:** UI explicitly states proposals are **not agreed arrangements** and **the issuer decides**. When `proposals` is empty, show a calm message stating no plan fits without a red month, alongside a **static (non-model-generated)** AKPK credit counselling line (exact contact text supplied by owner; never invent contact details).
-- **Letter drafting:** reuses `draftHardshipLetter` (Role 5 cascade + `verifyExplanationGrounding` + provenance) with `[Your name]` and `[Account number]` placeholders. Grounding rejects any wrong RM figure or month; letter must not claim unstated late instalment counts or uncomputed figures; user edits before copying; app never sends anything.
+- **Mode B letter drafting:** reuses `draftHardshipLetter` (Role 5 cascade + `verifyExplanationGrounding` + provenance) with `[Your name]` and `[Account number]` placeholders. Grounding rejects any wrong RM figure or month; letter must not claim unstated late instalment counts or uncomputed figures; user edits before copying; app never sends anything.
 - **Sample mode & route:** reachable at `/app/behind` consistent with app navigation/router layout, with offline precomputed Sample mode support.
+
+## Intent extraction (`parseIntent`) & single-screen intake
+Supports the unified **Add & check** Home flow (`/app`) where natural speech, text, or screenshots are classified and partially extracted without failing outright. Also see `docs/UI_SPEC.md`.
+- **Routing & cascade:** calls `completeWithCascade` on role `reader` (`ilmu-glm-5.3-flash` for text-only, `ilmu-vision-v1.3` for image attachments; `allowFallback: false`), returning server/provider `provenance` metadata cleanly (`mock` in tests/Sample mode).
+- **Schema (`ParsedIntent`):**
+  ```ts
+  type IntentKind = "plan" | "purchase" | "unclear";
+  interface IntentField<T> {
+    value: T | null;
+    sourceText: string;
+    flagged?: boolean;
+    assumption?: string;
+  }
+  interface ParsedIntent {
+    kind: IntentKind;
+    fields: {
+      name: IntentField<string>;
+      // Purchase-oriented fields (when kind === "purchase")
+      amountSen: IntentField<number>;
+      method: IntentField<"cash" | "instalment">;
+      n: IntentField<number>;
+      month: IntentField<string>;          // YYYY-MM
+      totalInterestSen: IntentField<number>;
+      // Plan-oriented fields (when kind === "plan")
+      monthlyAmountSen: IntentField<number>;
+      remainingInstalments: IntentField<number>;
+      firstDueMonth: IntentField<string>;  // YYYY-MM
+    };
+    missing: string[];                     // required or ungrounded fields needing input
+    assumptions: string[];                 // human-readable flagged assumptions
+    provenance?: CompletionProvenance;
+  }
+  ```
+- **Normalisation & `sourceText` grounding rule:**
+  - All money strings (`amount`, `monthlyAmount`, `totalInterest`) run through `core/normaliseMoney`; dates (`month`, `firstDueMonth`) run through `core/normaliseDateToMonth` (with bare month names such as `"December"` resolved deterministically against `setup.startMonth` / `referenceMonth` year and recorded only when the month in `sourceText` matches).
+  - Text `sourceText` must appear in the user text input (when text was provided), AND the numeric/date meaning in `sourceText` must agree with the parsed value (`normaliseMoney` / calendar month + year / tenure integer). Any mismatch drops that field's `value` to `null` and adds the field name to `missing`.
+- **Allowed defaults (purchase only):**
+  - If `kind === "purchase"` and `month` is missing -> default to **next month** (`buildWindowMonths(setup.startMonth)[1]`), keep `"month"` flagged (`flagged: true`), record `"month: defaulted to next month (YYYY-MM)"` in `assumptions`, and treat as previewable until user edits/confirms.
+  - If `kind === "purchase"` and `method === "instalment"` (or `n >= 2`) and `totalInterestSen` is missing -> default to `0` (`0%`), keep `"totalInterestSen"` flagged (`flagged: true`), and record `"interest: defaulted to 0%"` in `assumptions`.
+  - **Never** default `amountSen` or `n` (`term`), and **never** default `monthlyAmountSen`, `remainingInstalments`, or `firstDueMonth` on `kind === "plan"`.
+  - On provider/JSON parse failure, return `kind: "unclear"` with empty/missing fields and `assumptions: []` — never throw or fail outright.
+- **Tappable chip questions (`nextIntentQuestion` / `answerIntentQuestion`):**
+  - Asks **one field at a time** via tappable chips + free input, ranking required missing fields (`amountSen`, `method`/`n`, or `monthlyAmountSen`, `remainingInstalments`, `firstDueMonth`, `name`) first, and ranking candidate/flagged options via the VOI `Σ|Δnet|` rule over `buildSchedule`.
+  - `kind: "purchase"` feeds the **what-if preview** (`"Preview, nothing saved"`); `kind: "plan"` feeds the existing **explicit confirm** (`ConfirmPlanCard`, blocked until flagged fields are resolved/accepted).
+- **Spec test cases (`SLICE-17-PARSE-INTENT`):**
+  - `INTENT-01`: `"I want to buy a 4000 ringgit laptop with monthly instalments for 1 year"` -> `kind: "purchase"`, `amountSen: 400000`, `method: "instalment"`, `n: 12`, `month` missing -> defaulted to next month (flagged), `totalInterestSen: 0` (flagged).
+  - `INTENT-02`: `"Saya nak beli phone RM2,500 bayar 6 bulan"` -> `kind: "purchase"`, `amountSen: 250000`, `method: "instalment"`, `n: 6` (+ flagged next month & 0% interest defaults).
+  - `INTENT-03`: `"My phone plan is 600 a month for 4 more months starting December"` -> `kind: "plan"`, `monthlyAmountSen: 60000`, `remainingInstalments: 4`, `firstDueMonth: "2026-12"`.
+  - `INTENT-04`: `"I want a laptop"` -> `kind: "purchase"`, `name: "Laptop"`, `"amountSen"` in `missing`, `nextIntentQuestion` asks for `"amountSen"` first with tappable chips.
+  - `INTENT-05`: `"asdf qwerty xyz"` (gibberish) -> `kind: "unclear"`, zero invented field values.

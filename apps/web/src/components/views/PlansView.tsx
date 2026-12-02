@@ -1,8 +1,12 @@
 import { useState } from "react";
 import type { Plan, Setup } from "@safemonth/core";
-import type { CompletionProvenance, RoleRouting } from "@safemonth/ai";
+import type {
+  CompletionProvenance,
+  PlanDraft,
+  RoleRouting,
+} from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
-import { PlanForm } from "../PlanForm";
+import { PlanForm, type PlanFormPrefill } from "../PlanForm";
 import { PlanImportPanel } from "../PlanImportPanel";
 import { Button, Notice } from "../ui";
 
@@ -42,6 +46,12 @@ export function PlansView({
   const [mobileSection, setMobileSection] = useState<"scan" | "active">(
     "scan",
   );
+  const [prefill, setPrefill] = useState<PlanFormPrefill | null>(null);
+
+  function handlePrefillManualForm(draft: PlanDraft, notice: string) {
+    setPrefill((prev) => ({ seq: (prev?.seq ?? 0) + 1, draft, notice }));
+    setMobileSection("active");
+  }
 
   return (
     <div className="space-y-4">
@@ -86,6 +96,7 @@ export function PlansView({
             fallbackEnabled={fallbackEnabled}
             nextPlanId={nextPlanId}
             onPlanConfirmed={(plan) => {
+              setPrefill(null);
               onPlanConfirmed(plan);
               setMobileSection("active");
             }}
@@ -93,6 +104,7 @@ export function PlansView({
               onOpenManualForm(reason);
               setMobileSection("active");
             }}
+            onPrefillManualForm={handlePrefillManualForm}
             {...(onTranscribeAudio ? { onTranscribeAudio } : {})}
           />
         </div>
@@ -102,7 +114,12 @@ export function PlansView({
         >
           <PlanForm
             plans={plans}
-            onAddPlan={onAddPlan}
+            prefill={prefill}
+            onClearPrefill={() => setPrefill(null)}
+            onAddPlan={(plan) => {
+              setPrefill(null);
+              onAddPlan(plan);
+            }}
             onRemovePlan={onRemovePlan}
           />
         </div>

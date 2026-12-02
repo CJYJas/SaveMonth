@@ -61,6 +61,7 @@ const RawPlanSchema = z.object({
   monthlyAmount: RawFieldSchema,
   remainingInstalments: RawFieldSchema,
   firstDueMonth: RawFieldSchema,
+  provider: RawFieldSchema.optional(),
   totalAmount: RawFieldSchema.optional(),
   totalInstalments: RawFieldSchema.optional(),
   outstandingAmount: RawFieldSchema.optional(),
@@ -82,6 +83,23 @@ export interface PlanDraftValues {
   totalAmountSen: number | null;
   totalInstalments: number | null;
   outstandingAmountSen: number | null;
+  provider?: string | null;
+}
+
+/**
+ * Returns true if at least one core plan value (item, amount, tenure, due month, or provider) was extracted.
+ */
+export function hasExtractedCoreValues(values: PlanDraftValues): boolean {
+  return (
+    values.name !== null ||
+    values.monthlyAmountSen !== null ||
+    values.totalAmountSen !== null ||
+    values.outstandingAmountSen !== null ||
+    values.remainingInstalments !== null ||
+    values.totalInstalments !== null ||
+    values.firstDueMonth !== null ||
+    (values.provider !== undefined && values.provider !== null)
+  );
 }
 
 export interface PlanDraft {
@@ -126,6 +144,7 @@ export type ExtractPlanResult =
         | "too_many_missing_fields"
         | "arithmetic_failed_twice"
         | "too_many_questions";
+      partialDraft?: PlanDraft;
       provenance?: CompletionProvenance;
     };
 
@@ -145,9 +164,42 @@ function stripJsonFences(text: string): string {
 
 function parsePositiveInt(raw: string): number | null {
   const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const val = Number.parseInt(trimmed, 10);
-  return Number.isInteger(val) && val >= 1 ? val : null;
+  if (/^\d+$/.test(trimmed)) {
+    const val = Number.parseInt(trimmed, 10);
+    return Number.isInteger(val) && val >= 1 ? val : null;
+  }
+  const monthsMatch = /^(\d+)\s*(?:months?|mos?|bulan|bln)$/i.exec(trimmed);
+  if (monthsMatch?.[1]) {
+    const val = Number.parseInt(monthsMatch[1], 10);
+    return Number.isInteger(val) && val >= 1 ? val : null;
+  }
+  const yearsMatch = /^(\d+)\s*(?:years?|yrs?|tahun|thn)$/i.exec(trimmed);
+  if (yearsMatch?.[1]) {
+    const val = Number.parseInt(yearsMatch[1], 10) * 12;
+    return Number.isInteger(val) && val >= 1 ? val : null;
+  }
+  return null;
+}
+
+function aggregateProvider(samples: readonly RawPlan[]): string | null {
+  const counts = new Map<string, number>();
+  const ordered: string[] = [];
+  for (const sample of samples) {
+    const raw = sample.provider?.value?.trim();
+    if (!raw) continue;
+    if (!counts.has(raw)) ordered.push(raw);
+    counts.set(raw, (counts.get(raw) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  let bestCount = 0;
+  for (const candidate of ordered) {
+    const c = counts.get(candidate) ?? 0;
+    if (c > bestCount) {
+      bestCount = c;
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 interface NormalisedFieldEntry<T> {
@@ -667,23 +719,8 @@ export async function extractPlan(
       typeof aggregated.outstandingAmount.modalValue === "number"
         ? aggregated.outstandingAmount.modalValue
         : null,
+    provider: aggregateProvider(validSamples),
   };
-
-  const missingRequiredCount = REQUIRED_FIELDS.filter((f) => {
-    if (f === "name") return values.name === null;
-    if (f === "monthlyAmount") return values.monthlyAmountSen === null;
-    if (f === "remainingInstalments")
-      return values.remainingInstalments === null;
-    return values.firstDueMonth === null;
-  }).length;
-
-  if (missingRequiredCount > MAX_QUESTIONS_PER_PLAN) {
-    return {
-      status: "manual_form",
-      reason: "too_many_missing_fields",
-      ...(provenance ? { provenance } : {}),
-    };
-  }
 
   const confidence = {} as Record<ReaderFieldKey, FieldConfidence>;
   const sourceTexts: Partial<Record<ReaderFieldKey, string>> = {};
@@ -715,6 +752,25 @@ export async function extractPlan(
     baseFlags,
     new Set(),
   );
+
+  const missingRequiredCount = REQUIRED_FIELDS.filter((f) => {
+    if (f === "name") return values.name === null;
+    if (f === "monthlyAmount") return values.monthlyAmountSen === null;
+    if (f === "remainingInstalments")
+      return values.remainingInstalments === null;
+    return values.firstDueMonth === null;
+  }).length;
+
+  if (missingRequiredCount > MAX_QUESTIONS_PER_PLAN) {
+    return {
+      status: "manual_form",
+      reason: "too_many_missing_fields",
+      ...(hasExtractedCoreValues(initialDraft.values)
+        ? { partialDraft: initialDraft }
+        : {}),
+      ...(provenance ? { provenance } : {}),
+    };
+  }
 
   const session: ReaderSession = {
     setup: req.setup,
@@ -876,6 +932,9 @@ export function answerReaderQuestion(
       return {
         status: "manual_form",
         reason: "arithmetic_failed_twice",
+        ...(hasExtractedCoreValues(nextDraft.values)
+          ? { partialDraft: nextDraft }
+          : {}),
         ...(session.provenance ? { provenance: session.provenance } : {}),
       };
     }
@@ -884,6 +943,9 @@ export function answerReaderQuestion(
       return {
         status: "manual_form",
         reason: "arithmetic_failed_twice",
+        ...(hasExtractedCoreValues(nextDraft.values)
+          ? { partialDraft: nextDraft }
+          : {}),
         ...(session.provenance ? { provenance: session.provenance } : {}),
       };
     }
@@ -907,6 +969,9 @@ export function answerReaderQuestion(
       return {
         status: "manual_form",
         reason: "too_many_questions",
+        ...(hasExtractedCoreValues(nextDraft.values)
+          ? { partialDraft: nextDraft }
+          : {}),
         ...(session.provenance ? { provenance: session.provenance } : {}),
       };
     }

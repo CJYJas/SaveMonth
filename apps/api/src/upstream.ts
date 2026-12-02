@@ -8,6 +8,7 @@ import {
   type ProviderCapabilities,
   ROLE_MODEL_CONFIG,
   MODEL_CAPABILITIES,
+  READER_TEXT_PRIMARY_MODEL,
   type RoleRouting,
   type ToolDef,
 } from "@safemonth/ai";
@@ -305,10 +306,23 @@ export function createLlmUpstream(
           ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
         }));
 
+function hasImageAttachment(req: CompletionRequest): boolean {
+  return req.messages.some(
+    (msg) =>
+      Array.isArray(msg.content) &&
+      msg.content.some((part) => part.type === "image_url"),
+  );
+}
+
     const routing = {} as RoleRouting;
+    const isTextOnlyRequest = !hasImageAttachment(completionReq);
     for (const role of VALID_COMPLETION_ROLES) {
       const spec = ROLE_MODEL_CONFIG[role];
-      const primaryCaps = MODEL_CAPABILITIES[spec.primary] ?? {
+      const primaryModel =
+        role === "reader" && role === completionReq.role && isTextOnlyRequest
+          ? READER_TEXT_PRIMARY_MODEL
+          : spec.primary;
+      const primaryCaps = MODEL_CAPABILITIES[primaryModel] ?? {
         image: false,
         jsonMode: false,
         toolCalling: false,
@@ -317,7 +331,7 @@ export function createLlmUpstream(
       const primary = buildIlmu({
         apiKey: ilmuApiKey,
         baseUrl: ilmuBaseUrl,
-        model: spec.primary,
+        model: primaryModel,
         capabilities: primaryCaps,
         ...(fetchImpl ? { fetchImpl } : {}),
       });

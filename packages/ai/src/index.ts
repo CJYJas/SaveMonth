@@ -30,6 +30,7 @@ export {
   getModelPricing,
   MODEL_CAPABILITIES,
   MODEL_PRICING,
+  READER_TEXT_PRIMARY_MODEL,
   ROLE_MODEL_CONFIG,
   UNVERIFIED_MODEL_CAPABILITIES,
   type EstimatedModelPricing,
@@ -53,6 +54,26 @@ export {
 } from "./providers/proxy";
 
 export {
+  INTENT_JSON_SCHEMA,
+  INTENT_PROMPT_VERSION,
+  INTENT_SYSTEM_PROMPT,
+} from "./prompts/intent";
+
+export {
+  answerIntentQuestion,
+  intentToPlanDraft,
+  intentToPurchase,
+  nextIntentQuestion,
+  parseIntent,
+  type IntentField,
+  type IntentKind,
+  type IntentQuestion,
+  type ParsedIntent,
+  type ParsedIntentFields,
+  type ParseIntentRequest,
+} from "./intent";
+
+export {
   READER_JSON_SCHEMA,
   READER_PROMPT_VERSION,
   READER_SYSTEM_PROMPT,
@@ -61,6 +82,7 @@ export {
 export {
   answerReaderQuestion,
   extractPlan,
+  hasExtractedCoreValues,
   type ExtractPlanRequest,
   type ExtractPlanResult,
   type FieldConfidence,

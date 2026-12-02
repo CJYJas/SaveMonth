@@ -4,6 +4,8 @@ import {
   answerReaderQuestion,
   type CompletionProvenance,
   extractPlan,
+  type ExtractPlanResult,
+  hasExtractedCoreValues,
   type MessagePart,
   type PlanDraft,
   type ReaderQuestion,
@@ -26,6 +28,9 @@ export const UPLOAD_PRIVACY_LINE =
 export const FALLBACK_UPLOAD_PRIVACY_LINE =
   "We store your sign-in details. Plans and screenshots stay on your device; screenshots and audio are sent only to ILMU (never OpenRouter fallback), and when fallback is enabled text queries may route to ILMU or OpenRouter and are not saved by us.";
 
+export const PARTIAL_PREFILL_INFO_LINE =
+  "Extracted available details — please complete the highlighted missing fields below";
+
 interface PlanImportPanelProps {
   setup: Setup | null;
   existingPlans: readonly Plan[];
@@ -35,6 +40,7 @@ interface PlanImportPanelProps {
   nextPlanId: string;
   onPlanConfirmed: (plan: Plan) => void;
   onOpenManualForm: (reason: string) => void;
+  onPrefillManualForm?: (draft: PlanDraft, notice: string) => void;
   onTranscribeAudio?: (audio: Blob) => Promise<{
     text: string;
     provenance?: CompletionProvenance;
@@ -67,6 +73,49 @@ function formatFailureReason(reason: string): string {
   }
 }
 
+export type PlanImportOutcomeAction =
+  | { kind: "confirm"; draft: PlanDraft; provenance?: CompletionProvenance }
+  | { kind: "question"; question: ReaderQuestion; session: ReaderSession }
+  | { kind: "prefill"; draft: PlanDraft; notice: string }
+  | { kind: "error"; message: string };
+
+export function resolveImportOutcome(
+  result: ExtractPlanResult,
+): PlanImportOutcomeAction {
+  if (result.status === "confirm") {
+    return {
+      kind: "confirm",
+      draft: result.draft,
+      ...(result.provenance ? { provenance: result.provenance } : {}),
+    };
+  }
+  if (result.status === "question") {
+    if (
+      result.question.candidates.length === 0 &&
+      hasExtractedCoreValues(result.session.draft.values)
+    ) {
+      return {
+        kind: "prefill",
+        draft: result.session.draft,
+        notice: PARTIAL_PREFILL_INFO_LINE,
+      };
+    }
+    return {
+      kind: "question",
+      question: result.question,
+      session: result.session,
+    };
+  }
+  if (result.partialDraft && hasExtractedCoreValues(result.partialDraft.values)) {
+    return {
+      kind: "prefill",
+      draft: result.partialDraft,
+      notice: PARTIAL_PREFILL_INFO_LINE,
+    };
+  }
+  return { kind: "error", message: formatFailureReason(result.reason) };
+}
+
 export function PlanImportPanel({
   setup,
   existingPlans,
@@ -76,6 +125,7 @@ export function PlanImportPanel({
   nextPlanId,
   onPlanConfirmed,
   onOpenManualForm,
+  onPrefillManualForm,
   onTranscribeAudio,
 }: PlanImportPanelProps) {
   const [pastedText, setPastedText] = useState("");
@@ -83,6 +133,7 @@ export function PlanImportPanel({
   const [answerText, setAnswerText] = useState("");
   const [phase, setPhase] = useState<ImportPhase>({ stage: "idle" });
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [infoBanner, setInfoBanner] = useState<string | null>(null);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -99,8 +150,39 @@ export function PlanImportPanel({
     reader.readAsDataURL(file);
   }
 
+  function applyOutcome(action: PlanImportOutcomeAction) {
+    if (action.kind === "question") {
+      setAnswerText("");
+      setPhase({
+        stage: "question",
+        question: action.question,
+        session: action.session,
+      });
+    } else if (action.kind === "confirm") {
+      setPhase({
+        stage: "confirm",
+        draft: action.draft,
+        ...(action.provenance ? { provenance: action.provenance } : {}),
+      });
+    } else if (action.kind === "prefill") {
+      setErrorBanner(null);
+      setInfoBanner(action.notice);
+      setPhase({ stage: "idle" });
+      if (onPrefillManualForm) {
+        onPrefillManualForm(action.draft, action.notice);
+      } else {
+        onOpenManualForm(action.notice);
+      }
+    } else {
+      setErrorBanner(action.message);
+      setPhase({ stage: "idle" });
+      onOpenManualForm(action.message);
+    }
+  }
+
   async function handleExtract(overrideText?: string) {
     setErrorBanner(null);
+    setInfoBanner(null);
     const activeText = overrideText ?? pastedText;
 
     let activeRouting = routing;
@@ -143,25 +225,7 @@ export function PlanImportPanel({
         routing: activeRouting,
       });
 
-      if (result.status === "question") {
-        setAnswerText("");
-        setPhase({
-          stage: "question",
-          question: result.question,
-          session: result.session,
-        });
-      } else if (result.status === "confirm") {
-        setPhase({
-          stage: "confirm",
-          draft: result.draft,
-          ...(result.provenance ? { provenance: result.provenance } : {}),
-        });
-      } else {
-        const msg = formatFailureReason(result.reason);
-        setErrorBanner(msg);
-        setPhase({ stage: "idle" });
-        onOpenManualForm(msg);
-      }
+      applyOutcome(resolveImportOutcome(result));
     } catch (err) {
       const code = err instanceof Error ? err.message : "provider_failed";
       const msg = formatFailureReason(code);
@@ -173,26 +237,7 @@ export function PlanImportPanel({
 
   function handleAnswerSubmit(value: string) {
     if (phase.stage !== "question") return;
-    const next = answerReaderQuestion(phase.session, value);
-    if (next.status === "question") {
-      setAnswerText("");
-      setPhase({
-        stage: "question",
-        question: next.question,
-        session: next.session,
-      });
-    } else if (next.status === "confirm") {
-      setPhase({
-        stage: "confirm",
-        draft: next.draft,
-        ...(next.provenance ? { provenance: next.provenance } : {}),
-      });
-    } else {
-      const msg = formatFailureReason(next.reason);
-      setErrorBanner(msg);
-      setPhase({ stage: "idle" });
-      onOpenManualForm(msg);
-    }
+    applyOutcome(resolveImportOutcome(answerReaderQuestion(phase.session, value)));
   }
 
   return (
@@ -312,6 +357,8 @@ export function PlanImportPanel({
               </div>
             </Card>
           )}
+
+          {infoBanner && <Notice tone="info">{infoBanner}</Notice>}
 
           {errorBanner && <Notice tone="error">{errorBanner}</Notice>}
 
