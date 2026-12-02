@@ -219,3 +219,152 @@ export function createSampleRouting(scenario: SampleScenario): RoleRouting {
     drafter: { primary: provider, fallback: provider },
   };
 }
+
+/**
+ * Deterministic offline intent-parsing routing for Sample mode (zero network requests).
+ */
+export function createSampleIntentRouting(
+  input: string,
+  hasImage = false,
+): RoleRouting {
+  const lower = input.toLowerCase();
+
+  let jsonPayload: Record<string, unknown>;
+  if (lower.includes("4000") && lower.includes("laptop")) {
+    jsonPayload = {
+      kind: "purchase",
+      fields: {
+        name: { value: "Laptop", sourceText: "laptop" },
+        amount: { value: "4000", sourceText: "4000 ringgit" },
+        method: { value: "instalment", sourceText: "monthly instalments" },
+        n: { value: "1 year", sourceText: "1 year" },
+        month: { value: null, sourceText: "" },
+        totalInterest: { value: null, sourceText: "" },
+        monthlyAmount: { value: null, sourceText: "" },
+        remainingInstalments: { value: null, sourceText: "" },
+        firstDueMonth: { value: null, sourceText: "" },
+      },
+    };
+  } else if (lower.includes("2,500") || lower.includes("2500")) {
+    jsonPayload = {
+      kind: "purchase",
+      fields: {
+        name: { value: "Phone", sourceText: lower.includes("phone") ? "phone" : "" },
+        amount: {
+          value: lower.includes("rm2,500") ? "RM2,500" : "2500",
+          sourceText: lower.includes("rm2,500") ? "RM2,500" : "2500",
+        },
+        method: { value: "instalment", sourceText: lower.includes("6 bulan") ? "6 bulan" : "" },
+        n: {
+          value: lower.includes("6 bulan") ? "6 bulan" : "6",
+          sourceText: lower.includes("6 bulan") ? "6 bulan" : "6",
+        },
+        month: { value: null, sourceText: "" },
+        totalInterest: { value: null, sourceText: "" },
+        monthlyAmount: { value: null, sourceText: "" },
+        remainingInstalments: { value: null, sourceText: "" },
+        firstDueMonth: { value: null, sourceText: "" },
+      },
+    };
+  } else if (lower.includes("3,000") || lower.includes("3000")) {
+    jsonPayload = {
+      kind: "purchase",
+      fields: {
+        name: { value: "Laptop", sourceText: lower.includes("laptop") ? "laptop" : "" },
+        amount: {
+          value: lower.includes("rm3,000") ? "RM3,000" : "3000",
+          sourceText: lower.includes("rm3,000") ? "RM3,000" : "3000",
+        },
+        method: { value: "cash", sourceText: lower.includes("buy") ? "buy" : "cash" },
+        n: { value: null, sourceText: "" },
+        month: {
+          value: lower.includes("march") ? "March" : null,
+          sourceText: lower.includes("march") ? "March" : "",
+        },
+        totalInterest: { value: null, sourceText: "" },
+        monthlyAmount: { value: null, sourceText: "" },
+        remainingInstalments: { value: null, sourceText: "" },
+        firstDueMonth: { value: null, sourceText: "" },
+      },
+    };
+  } else if (lower.includes("600") && lower.includes("4")) {
+    jsonPayload = {
+      kind: "plan",
+      fields: {
+        name: { value: "Phone plan", sourceText: "phone plan" },
+        amount: { value: null, sourceText: "" },
+        method: { value: null, sourceText: "" },
+        n: { value: null, sourceText: "" },
+        month: { value: null, sourceText: "" },
+        totalInterest: { value: null, sourceText: "" },
+        monthlyAmount: { value: "600", sourceText: "600" },
+        remainingInstalments: {
+          value: "4",
+          sourceText: lower.includes("4 more months") ? "4 more months" : "4",
+        },
+        firstDueMonth: {
+          value: lower.includes("december") ? "December" : null,
+          sourceText: lower.includes("december") ? "December" : "",
+        },
+      },
+    };
+  } else if (lower.includes("laptop") && !/\d/.test(lower)) {
+    jsonPayload = {
+      kind: "purchase",
+      fields: {
+        name: { value: "Laptop", sourceText: "laptop" },
+        amount: { value: null, sourceText: "" },
+        method: { value: null, sourceText: "" },
+        n: { value: null, sourceText: "" },
+        month: { value: null, sourceText: "" },
+        totalInterest: { value: null, sourceText: "" },
+        monthlyAmount: { value: null, sourceText: "" },
+        remainingInstalments: { value: null, sourceText: "" },
+        firstDueMonth: { value: null, sourceText: "" },
+      },
+    };
+  } else if (hasImage && !input.trim()) {
+    jsonPayload = {
+      kind: "plan",
+      fields: {
+        name: { value: "Sample screenshot plan", sourceText: "Sample screenshot plan" },
+        amount: { value: null, sourceText: "" },
+        method: { value: null, sourceText: "" },
+        n: { value: null, sourceText: "" },
+        month: { value: null, sourceText: "" },
+        totalInterest: { value: null, sourceText: "" },
+        monthlyAmount: { value: "600", sourceText: "RM600" },
+        remainingInstalments: { value: "4", sourceText: "4" },
+        firstDueMonth: { value: "2026-12", sourceText: "2026-12" },
+      },
+    };
+  } else {
+    jsonPayload = {
+      kind: "unclear",
+      fields: {
+        name: { value: null, sourceText: "" },
+        amount: { value: null, sourceText: "" },
+        method: { value: null, sourceText: "" },
+        n: { value: null, sourceText: "" },
+        month: { value: null, sourceText: "" },
+        totalInterest: { value: null, sourceText: "" },
+        monthlyAmount: { value: null, sourceText: "" },
+        remainingInstalments: { value: null, sourceText: "" },
+        firstDueMonth: { value: null, sourceText: "" },
+      },
+    };
+  }
+
+  const provider = createMockProvider({
+    name: "sample-intent",
+    responses: [{ text: JSON.stringify(jsonPayload) }],
+  });
+
+  return {
+    reader: { primary: provider, fallback: provider },
+    agent: { primary: provider, fallback: provider },
+    constraints: { primary: provider, fallback: provider },
+    fees: { primary: provider, fallback: provider },
+    drafter: { primary: provider, fallback: provider },
+  };
+}

@@ -1,0 +1,863 @@
+import { useState } from "react";
+import {
+  buildSchedule,
+  type Plan,
+  type Schedule,
+  type Setup,
+  type YearMonth,
+} from "@safemonth/core";
+import {
+  answerIntentQuestion,
+  type CompletionProvenance,
+  intentToPlanDraft,
+  intentToPurchase,
+  type MessagePart,
+  nextIntentQuestion,
+  type ParsedIntent,
+  parseIntent,
+  type RoleRouting,
+} from "@safemonth/ai";
+import type { AppMode } from "../../auth/AuthControls";
+import { formatSenInput, formatSenToRM } from "../../format";
+import { parseSetupForm, type SetupFormFields } from "../../manualForm";
+import { createSampleIntentRouting } from "../../sample/sampleFlow";
+import { ConfirmPlanCard } from "../ConfirmPlanCard";
+import { nextPlanId } from "../PlanForm";
+import { ProvenanceChain } from "../ProvenanceBadge";
+import { VoiceInputButton } from "../VoiceInputButton";
+import { Button, Card, Mascot, Notice, StatusBadge } from "../ui";
+
+export interface HomeViewProps {
+  setup: Setup | null;
+  plans: readonly Plan[];
+  schedule: Schedule | null;
+  probabilities?: Readonly<Record<YearMonth, number>> | null;
+  simulating?: boolean;
+  mode: AppMode;
+  routing: RoleRouting | null;
+  onApplySetup: (setup: Setup) => void;
+  onPlanSaved: (plan: Plan) => void;
+  onOpenBehind: () => void;
+  onNavigateOverview: () => void;
+  onLoadSampleFixture?: () => void;
+  onTranscribeAudio?: (audio: Blob) => Promise<{
+    text: string;
+    provenance?: CompletionProvenance;
+  }>;
+}
+
+const SAMPLE_PROMPTS: readonly string[] = [
+  "I want to buy a 4000 ringgit laptop with monthly instalments for 1 year",
+  "Saya nak beli phone RM2,500 bayar 6 bulan",
+  "My phone plan is 600 a month for 4 more months starting December",
+  "I want a laptop",
+];
+
+type HomeStage = "idle" | "reading" | "checking";
+
+function setupToFormFields(setup: Setup | null): SetupFormFields {
+  if (!setup) {
+    return {
+      income: "4000",
+      fixedCosts: "2500",
+      buffer: "500",
+      startMonth: "2026-12",
+    };
+  }
+  return {
+    income: formatSenInput(setup.incomeSen),
+    fixedCosts: formatSenInput(setup.fixedCostsSen),
+    buffer: formatSenInput(setup.bufferSen),
+    startMonth: setup.startMonth,
+  };
+}
+
+function buildBaselineVerdict(
+  schedule: Schedule | null,
+  hasPreviewPurchase: boolean,
+): string {
+  if (!schedule) {
+    return "Set your Monthly Income, Fixed Costs, and Buffer above to preview your 12-month cash flow.";
+  }
+  const redMonths = schedule.months.filter((m) => m.status === "red");
+  const amberMonths = schedule.months.filter((m) => m.status === "amber");
+  if (redMonths.length > 0) {
+    const firstRed = redMonths[0]!;
+    return hasPreviewPurchase
+      ? `This purchase pushes ${redMonths.length} month${redMonths.length > 1 ? "s" : ""} into shortfall — earliest is ${firstRed.month} at ${formatSenToRM(firstRed.netSen)}.`
+      : `${redMonths.length} month${redMonths.length > 1 ? "s" : ""} currently fall below your buffer — earliest shortfall is ${firstRed.month} (${formatSenToRM(firstRed.netSen)}).`;
+  }
+  if (amberMonths.length > 0) {
+    return hasPreviewPurchase
+      ? `Fits without a red month, with ${amberMonths.length} tight amber month${amberMonths.length > 1 ? "s" : ""}.`
+      : `No red months right now; ${amberMonths.length} month${amberMonths.length > 1 ? "s" : ""} are tight (above zero, below buffer).`;
+  }
+  return hasPreviewPurchase
+    ? "Safe impact: all 12 months remain green above your target buffer."
+    : "Healthy baseline: all 12 months stay green above your target buffer.";
+}
+
+/**
+ * Primary "Add & check" Home workspace (`/app` & `/`):
+ * compact inline budget strip, unified voice/text/screenshot intake, live draft + chips,
+ * and live 12-month strip (verdict-first on mobile, side-by-side on desktop).
+ */
+export function HomeView({
+  setup,
+  plans,
+  schedule,
+  probabilities = null,
+  mode,
+  routing,
+  onApplySetup,
+  onPlanSaved,
+  onOpenBehind,
+  onNavigateOverview,
+  onLoadSampleFixture,
+  onTranscribeAudio,
+}: HomeViewProps) {
+  // Compact inline budget editor state
+  const [editingBudget, setEditingBudget] = useState(false);
+  const [budgetFields, setBudgetFields] = useState<SetupFormFields>(() =>
+    setupToFormFields(setup),
+  );
+  const [budgetError, setBudgetError] = useState<string | null>(null);
+
+  // Unified input state
+  const [inputText, setInputText] = useState("");
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [stage, setStage] = useState<HomeStage>("idle");
+  const [inputError, setInputError] = useState<string | null>(null);
+
+  // Parsed intent & provenance tracking
+  const [intent, setIntent] = useState<ParsedIntent | null>(null);
+  const [asrProvenance, setAsrProvenance] = useState<
+    CompletionProvenance | undefined
+  >(undefined);
+  const [customChipAnswer, setCustomChipAnswer] = useState("");
+  const [confirmedSavedNotice, setConfirmedSavedNotice] = useState<string | null>(
+    null,
+  );
+
+  function openBudgetEditor() {
+    setBudgetFields(setupToFormFields(setup));
+    setBudgetError(null);
+    setEditingBudget(true);
+  }
+
+  function handleSaveBudget(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const res = parseSetupForm(budgetFields);
+    if (!res.ok) {
+      const firstErr =
+        res.errors.income ??
+        res.errors.fixedCosts ??
+        res.errors.buffer ??
+        res.errors.startMonth ??
+        "Check budget values.";
+      setBudgetError(firstErr);
+      return;
+    }
+    setBudgetError(null);
+    setEditingBudget(false);
+    onApplySetup(res.value);
+  }
+
+  function handleScreenshotFile(file: File | undefined) {
+    if (!file || !file.type.startsWith("image/")) {
+      setImageUrl(null);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function runParse(overrideText?: string) {
+    setInputError(null);
+    setConfirmedSavedNotice(null);
+    const activeText = overrideText ?? inputText;
+    if (!activeText.trim() && !imageUrl) {
+      setInputError("Speak, type a plan/purchase, or drop a screenshot first.");
+      return;
+    }
+
+    const activeSetup = setup ?? {
+      startMonth: "2026-12",
+      incomeSen: 400000,
+      fixedCostsSen: 250000,
+      bufferSen: 50000,
+    };
+
+    const activeRouting =
+      mode === "sample"
+        ? createSampleIntentRouting(activeText, Boolean(imageUrl))
+        : routing;
+    if (!activeRouting) {
+      setInputError(
+        "Live AI is unavailable right now. Switch to Sample mode or sign in.",
+      );
+      return;
+    }
+
+    const parts: MessagePart[] = [];
+    if (activeText.trim()) {
+      parts.push({ type: "text", text: activeText.trim() });
+    }
+    if (imageUrl) {
+      parts.push({ type: "image_url", imageUrl });
+    }
+
+    setStage("reading");
+    try {
+      const parsed = await parseIntent({
+        input:
+          parts.length === 1 && parts[0]?.type === "text" ? parts[0].text : parts,
+        setup: activeSetup,
+        existingPlans: plans,
+        routing: activeRouting,
+      });
+      setStage("checking");
+      setIntent(parsed);
+      setCustomChipAnswer("");
+    } catch {
+      setInputError("Could not parse that input. Try editing fields below.");
+    } finally {
+      setStage("idle");
+    }
+  }
+
+  function handleSubmitBar(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void runParse();
+  }
+
+  function handleTapChip(field: string, value: string) {
+    if (!intent) return;
+    const effectiveSetup = setup ?? {
+      startMonth: "2026-12",
+      incomeSen: 400000,
+      fixedCostsSen: 250000,
+      bufferSen: 50000,
+    };
+    const updated = answerIntentQuestion(intent, field, value, effectiveSetup);
+    setIntent(updated);
+    setCustomChipAnswer("");
+  }
+
+  const previewPurchase = intent ? intentToPurchase(intent) : null;
+  const activeSetup = setup;
+  const livePreviewSchedule =
+    activeSetup && previewPurchase
+      ? buildSchedule(activeSetup, plans, previewPurchase)
+      : schedule;
+
+  const activeQuestion =
+    intent && activeSetup
+      ? nextIntentQuestion(intent, activeSetup, plans)
+      : intent
+        ? nextIntentQuestion(
+            intent,
+            {
+              startMonth: "2026-12",
+              incomeSen: 400000,
+              fixedCostsSen: 250000,
+              bufferSen: 50000,
+            },
+            plans,
+          )
+        : null;
+
+  const greenCount = livePreviewSchedule
+    ? livePreviewSchedule.months.filter((m) => m.status === "green").length
+    : 0;
+  const amberCount = livePreviewSchedule
+    ? livePreviewSchedule.months.filter((m) => m.status === "amber").length
+    : 0;
+  const redCount = livePreviewSchedule
+    ? livePreviewSchedule.months.filter((m) => m.status === "red").length
+    : 0;
+
+  return (
+    <div className="space-y-5">
+      {/* Header row with Missed a payment? secondary entry */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-2xl">
+            Add &amp; check
+          </h1>
+          <p className="text-xs text-[var(--sm-ink-muted)] sm:text-sm">
+            Speak, type, or drop a screenshot — SafeMonth checks your 12-month cash flow immediately.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenBehind}
+          className="text-xs font-semibold text-[var(--accent-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+        >
+          Missed a payment?
+        </button>
+      </div>
+
+      {/* Compact inline budget strip synced with Settings */}
+      <Card padding="sm" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs sm:text-sm">
+            <span>
+              <span className="font-medium text-[var(--sm-ink-muted)]">
+                Monthly Income:{" "}
+              </span>
+              <strong className="sm-num text-[var(--sm-ink)]">
+                {setup ? formatSenToRM(setup.incomeSen) : "Not set"}
+              </strong>
+            </span>
+            <span>
+              <span className="font-medium text-[var(--sm-ink-muted)]">
+                Fixed Costs:{" "}
+              </span>
+              <strong className="sm-num text-[var(--sm-ink)]">
+                {setup ? formatSenToRM(setup.fixedCostsSen) : "Not set"}
+              </strong>
+            </span>
+            <span>
+              <span className="font-medium text-[var(--sm-ink-muted)]">
+                Buffer:{" "}
+              </span>
+              <strong className="sm-num text-[var(--sm-ink)]">
+                {setup ? formatSenToRM(setup.bufferSen) : "Not set"}
+              </strong>
+            </span>
+            {setup && (
+              <span className="text-xs text-[var(--sm-ink-subtle)]">
+                Start {setup.startMonth}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!setup && mode === "sample" && onLoadSampleFixture && (
+              <Button
+                type="button"
+                variant="primary"
+                compact
+                onClick={onLoadSampleFixture}
+              >
+                Load Sample Fixture F
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              compact
+              onClick={() =>
+                editingBudget ? setEditingBudget(false) : openBudgetEditor()
+              }
+            >
+              {editingBudget ? "Close" : "Edit budget"}
+            </Button>
+          </div>
+        </div>
+
+        {editingBudget && (
+          <form
+            onSubmit={handleSaveBudget}
+            className="grid grid-cols-1 gap-2.5 border-t border-[var(--sm-border)] pt-3 sm:grid-cols-5"
+          >
+            <div>
+              <label
+                htmlFor="inline-income"
+                className="block text-[11px] font-semibold text-[var(--sm-ink-muted)]"
+              >
+                Monthly Income (RM)
+              </label>
+              <input
+                id="inline-income"
+                type="text"
+                value={budgetFields.income}
+                onChange={(e) =>
+                  setBudgetFields((p) => ({ ...p, income: e.target.value }))
+                }
+                className="sm-input mt-1 w-full text-xs"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="inline-fixed"
+                className="block text-[11px] font-semibold text-[var(--sm-ink-muted)]"
+              >
+                Fixed Costs (RM)
+              </label>
+              <input
+                id="inline-fixed"
+                type="text"
+                value={budgetFields.fixedCosts}
+                onChange={(e) =>
+                  setBudgetFields((p) => ({ ...p, fixedCosts: e.target.value }))
+                }
+                className="sm-input mt-1 w-full text-xs"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="inline-buffer"
+                className="block text-[11px] font-semibold text-[var(--sm-ink-muted)]"
+              >
+                Buffer (RM)
+              </label>
+              <input
+                id="inline-buffer"
+                type="text"
+                value={budgetFields.buffer}
+                onChange={(e) =>
+                  setBudgetFields((p) => ({ ...p, buffer: e.target.value }))
+                }
+                className="sm-input mt-1 w-full text-xs"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="inline-start"
+                className="block text-[11px] font-semibold text-[var(--sm-ink-muted)]"
+              >
+                Start Month
+              </label>
+              <input
+                id="inline-start"
+                type="text"
+                value={budgetFields.startMonth}
+                onChange={(e) =>
+                  setBudgetFields((p) => ({ ...p, startMonth: e.target.value }))
+                }
+                className="sm-input mt-1 w-full text-xs"
+              />
+            </div>
+            <div className="flex items-end">
+              <Button type="submit" variant="primary" compact className="w-full">
+                Save Budget
+              </Button>
+            </div>
+            {budgetError && (
+              <p className="col-span-full text-xs font-medium text-[var(--sm-red-ink)]">
+                {budgetError}
+              </p>
+            )}
+          </form>
+        )}
+      </Card>
+
+      {/* Unified Input Bar: Voice (ASR) + Text + Screenshot Drop */}
+      <Card
+        padding="sm"
+        className={`space-y-3 transition-colors ${
+          isDragging ? "border-[var(--accent-primary)] bg-[var(--sm-accent-soft)]/30" : ""
+        }`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragging(false);
+          handleScreenshotFile(e.dataTransfer.files?.[0]);
+        }}
+      >
+        <form onSubmit={handleSubmitBar} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="home-intent-input" className="sr-only">
+              Speak, type a purchase or instalment plan, or drop a screenshot
+            </label>
+            <input
+              id="home-intent-input"
+              type="text"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              placeholder="Speak, type (e.g. 4000 ringgit laptop for 1 year), or drop screenshot..."
+              className="sm-input min-w-0 flex-1 basis-56 text-sm"
+            />
+            <VoiceInputButton
+              prominent
+              disabled={stage !== "idle"}
+              onTranscript={(transcript, prov) => {
+                setInputText(transcript);
+                if (prov) setAsrProvenance(prov);
+                void runParse(transcript);
+              }}
+              {...(mode === "live" && onTranscribeAudio ? { onTranscribeAudio } : {})}
+            />
+            <label
+              htmlFor="home-screenshot-input"
+              className="inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-3 py-2 text-xs font-semibold text-[var(--sm-ink)] hover:bg-[var(--sm-surface-soft)] focus-within:ring-2 focus-within:ring-[var(--accent-primary)]"
+            >
+              Screenshot
+              <input
+                id="home-screenshot-input"
+                type="file"
+                accept="image/*"
+                onChange={(e) => handleScreenshotFile(e.target.files?.[0])}
+                className="sr-only"
+              />
+            </label>
+            <Button type="submit" variant="primary" disabled={stage !== "idle"}>
+              {stage !== "idle" ? "Checking..." : "Check"}
+            </Button>
+          </div>
+
+          {imageUrl && (
+            <div className="flex items-center justify-between rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-1.5 text-xs">
+              <span className="font-medium text-[var(--sm-ink)]">
+                Screenshot ready for Vision extraction
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                compact
+                onClick={() => setImageUrl(null)}
+              >
+                Remove
+              </Button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-[var(--sm-ink-subtle)]">
+              Try:
+            </span>
+            {SAMPLE_PROMPTS.map((samplePrompt) => (
+              <button
+                key={samplePrompt}
+                type="button"
+                onClick={() => {
+                  setInputText(samplePrompt);
+                  void runParse(samplePrompt);
+                }}
+                className="rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--sm-ink-muted)] hover:border-[var(--sm-border-strong)] hover:text-[var(--sm-ink)]"
+              >
+                {samplePrompt}
+              </button>
+            ))}
+          </div>
+        </form>
+
+        {stage !== "idle" && (
+          <div className="flex items-center gap-3 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs font-semibold text-[var(--sm-ink)]">
+            <Mascot mood="thinking" size={28} />
+            <span>
+              {stage === "reading"
+                ? imageUrl
+                  ? "Reading screenshot (Vision)..."
+                  : "Understanding your request (GLM)..."
+                : "Checking cash-flow math (Engine)..."}
+            </span>
+          </div>
+        )}
+
+        {inputError && <Notice tone="error">{inputError}</Notice>}
+        {confirmedSavedNotice && (
+          <Notice tone="success">{confirmedSavedNotice}</Notice>
+        )}
+      </Card>
+
+      {/* Main split: Mobile stacks Verdict & Strip first (order-1), Desktop sits side-by-side */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        {/* Live 12-Month Verdict & Strip */}
+        <div className="order-1 space-y-4 lg:order-2 lg:col-span-7">
+          <Card radius="xl" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
+                  Preview, nothing saved
+                </span>
+                <ProvenanceChain
+                  mode={mode}
+                  asrProvenance={asrProvenance}
+                  parserProvenance={intent?.provenance}
+                  engineChecked={Boolean(livePreviewSchedule)}
+                />
+              </div>
+              {livePreviewSchedule && (
+                <StatusBadge
+                  status={
+                    redCount > 0 ? "red" : amberCount > 0 ? "amber" : "green"
+                  }
+                  compact
+                />
+              )}
+            </div>
+
+            <p className="text-base font-bold leading-snug text-[var(--sm-ink)] sm:text-lg">
+              {buildBaselineVerdict(livePreviewSchedule, Boolean(previewPurchase))}
+            </p>
+
+            {livePreviewSchedule ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--sm-ink-muted)]">
+                  <span className="sm-num">
+                    Engine status: {greenCount} safe · {amberCount} tight ·{" "}
+                    {redCount} shortfall
+                  </span>
+                  <span className="sm-num font-semibold text-[var(--sm-ink)]">
+                    Total commitments: {formatSenToRM(livePreviewSchedule.totalCostSen)}
+                  </span>
+                </div>
+
+                {/* Compact 12-month strip */}
+                <div
+                  className="grid grid-cols-4 gap-1.5 sm:grid-cols-6"
+                  aria-label="Live 12-month impact strip"
+                >
+                  {livePreviewSchedule.months.map((m) => (
+                    <div
+                      key={m.month}
+                      className={`rounded-lg border px-2 py-1.5 text-center ${
+                        m.status === "red"
+                          ? "border-[var(--sm-red-border)] bg-[var(--sm-red-bg)] text-[var(--sm-red-ink)]"
+                          : m.status === "amber"
+                            ? "border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] text-[var(--sm-amber-ink)]"
+                            : "border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] text-[var(--sm-green-ink)]"
+                      }`}
+                    >
+                      <span className="sm-num block text-[10px] font-bold">
+                        {m.month.slice(2)}
+                      </span>
+                      <span className="sm-num block truncate text-[11px] font-semibold">
+                        {formatSenToRM(m.netSen)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
+                  <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
+                    See month by month
+                  </summary>
+                  <ul className="mt-2.5 divide-y divide-[var(--sm-border)]">
+                    {livePreviewSchedule.months.map((m) => (
+                      <li
+                        key={m.month}
+                        className="flex flex-wrap items-center justify-between gap-2 py-1.5"
+                      >
+                        <span className="sm-num font-bold text-[var(--sm-ink)]">
+                          {m.month}
+                        </span>
+                        <span className="sm-num text-[var(--sm-ink-muted)]">
+                          Outflow {formatSenToRM(m.outflowSen)}
+                          {probabilities?.[m.month] !== undefined
+                            ? ` · P(green) ${Math.round((probabilities[m.month] ?? 0) * 100)}%`
+                            : ""}
+                        </span>
+                        <span className="sm-num font-bold text-[var(--sm-ink)]">
+                          {formatSenToRM(m.netSen)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+
+                <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
+                  <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
+                    How this was checked
+                  </summary>
+                  <div className="mt-2 space-y-1.5 text-[var(--sm-ink-muted)]">
+                    <p>
+                      All RM amounts, monthly schedules, and safety statuses are calculated
+                      deterministically in integer sen by the SafeMonth engine.
+                    </p>
+                    {intent && intent.assumptions.length > 0 && (
+                      <p>Assumptions flagged: {intent.assumptions.join("; ")}</p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onNavigateOverview}
+                      className="font-semibold text-[var(--accent-primary)] hover:underline"
+                    >
+                      Open full Overview
+                    </button>
+                  </div>
+                </details>
+              </>
+            ) : (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] px-4 py-3 text-xs text-[var(--sm-ink-muted)]">
+                <span>Save your inline budget above to calculate all 12 months.</span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  compact
+                  onClick={openBudgetEditor}
+                >
+                  Set Budget
+                </Button>
+              </div>
+            )}
+          </Card>
+        </div>
+
+        {/* Live Draft Card + Tappable Chips */}
+        <div className="order-2 space-y-4 lg:order-1 lg:col-span-5">
+          {intent ? (
+            intent.kind === "plan" && setup ? (
+              <ConfirmPlanCard
+                draft={intentToPlanDraft(intent)}
+                {...(intent.provenance ? { provenance: intent.provenance } : {})}
+                originalText={inputText}
+                originalImageUrl={imageUrl}
+                nextId={nextPlanId(plans)}
+                onConfirm={(plan) => {
+                  onPlanSaved(plan);
+                  setIntent(null);
+                  setInputText("");
+                  setImageUrl(null);
+                  setConfirmedSavedNotice(`Saved plan "${plan.name}" to your schedule.`);
+                }}
+                onCancelToManual={() => setIntent(null)}
+              />
+            ) : (
+              <Card radius="xl" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-[var(--sm-ink)]">
+                      Live Draft
+                    </h2>
+                    <p className="text-xs text-[var(--sm-ink-muted)]">
+                      {intent.kind === "purchase"
+                        ? "Purchase preview — nothing is saved to your plans."
+                        : "Clarify whether this is a new purchase or existing plan."}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    compact
+                    onClick={() => setIntent(null)}
+                  >
+                    Clear
+                  </Button>
+                </div>
+
+                <dl className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] p-2.5">
+                    <dt className="text-[var(--sm-ink-muted)]">Item</dt>
+                    <dd className="mt-0.5 font-bold text-[var(--sm-ink)]">
+                      {intent.fields.name.value ?? "Missing"}
+                    </dd>
+                  </div>
+                  <div
+                    className={`rounded-xl border p-2.5 ${
+                      intent.fields.amountSen.value === null
+                        ? "border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)]/50"
+                        : "border-[var(--sm-border)] bg-[var(--sm-surface-soft)]"
+                    }`}
+                  >
+                    <dt className="text-[var(--sm-ink-muted)]">Amount</dt>
+                    <dd className="sm-num mt-0.5 font-bold text-[var(--sm-ink)]">
+                      {intent.fields.amountSen.value !== null
+                        ? formatSenToRM(intent.fields.amountSen.value)
+                        : "Missing"}
+                    </dd>
+                  </div>
+                  <div
+                    className={`rounded-xl border p-2.5 ${
+                      intent.fields.method.value === null
+                        ? "border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)]/50"
+                        : "border-[var(--sm-border)] bg-[var(--sm-surface-soft)]"
+                    }`}
+                  >
+                    <dt className="text-[var(--sm-ink-muted)]">Method &amp; Term</dt>
+                    <dd className="sm-num mt-0.5 font-bold text-[var(--sm-ink)]">
+                      {intent.fields.method.value === "cash"
+                        ? "Cash"
+                        : intent.fields.method.value === "instalment"
+                          ? intent.fields.n.value
+                            ? `${intent.fields.n.value} months`
+                            : "Instalment (? months)"
+                          : "Missing"}
+                    </dd>
+                  </div>
+                  <div
+                    className={`rounded-xl border p-2.5 ${
+                      intent.fields.month.flagged
+                        ? "border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)]/50"
+                        : "border-[var(--sm-border)] bg-[var(--sm-surface-soft)]"
+                    }`}
+                  >
+                    <dt className="text-[var(--sm-ink-muted)]">
+                      Start Month {intent.fields.month.flagged ? "(flagged)" : ""}
+                    </dt>
+                    <dd className="sm-num mt-0.5 font-bold text-[var(--sm-ink)]">
+                      {intent.fields.month.value ?? "Missing"}
+                    </dd>
+                  </div>
+                </dl>
+
+                {intent.assumptions.length > 0 && (
+                  <Notice tone="warning">
+                    <span className="text-xs font-medium">
+                      Flagged defaults: {intent.assumptions.join(" · ")}
+                    </span>
+                  </Notice>
+                )}
+
+                {activeQuestion && (
+                  <Card tone="warning" padding="sm" className="space-y-2.5">
+                    <p className="text-xs font-bold text-[var(--sm-ink)]">
+                      {activeQuestion.prompt}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeQuestion.chips.map((chip) => (
+                        <Button
+                          key={chip}
+                          type="button"
+                          variant="secondary"
+                          compact
+                          onClick={() => handleTapChip(activeQuestion.field, chip)}
+                        >
+                          {chip}
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        aria-label={`Answer for ${activeQuestion.field}`}
+                        value={customChipAnswer}
+                        onChange={(e) => setCustomChipAnswer(e.target.value)}
+                        placeholder="Or type another value"
+                        className="sm-input min-w-0 flex-1 text-xs"
+                      />
+                      <Button
+                        type="button"
+                        variant="primary"
+                        compact
+                        onClick={() =>
+                          handleTapChip(activeQuestion.field, customChipAnswer)
+                        }
+                      >
+                        Apply
+                      </Button>
+                    </div>
+                  </Card>
+                )}
+              </Card>
+            )
+          ) : (
+            <Card tone="soft" radius="xl" className="space-y-2">
+              <h2 className="text-base font-bold text-[var(--sm-ink)]">
+                Quick Draft &amp; Guidance
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--sm-ink-muted)]">
+                Ask about any upcoming purchase in English, Bahasa Melayu, or Manglish, or
+                upload a BNPL screenshot. Missing required fields appear as one-tap chips
+                here — nothing is saved without your explicit confirmation.
+              </p>
+            </Card>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

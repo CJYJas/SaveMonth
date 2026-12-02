@@ -4,6 +4,7 @@ import type { ThemeMode } from "../../theme";
 import { Mascot } from "../ui";
 
 export type AppTab =
+  | "home"
   | "overview"
   | "plans"
   | "advisor"
@@ -22,12 +23,20 @@ interface NavItem {
   label: string;
   mobileLabel: string;
   description: string;
+  secondary?: boolean;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
   {
+    id: "home",
+    route: "/app",
+    label: "Add & check",
+    mobileLabel: "Home",
+    description: "Speak, scan & check",
+  },
+  {
     id: "overview",
-    route: "/",
+    route: "/app/overview",
     label: "Overview",
     mobileLabel: "Overview",
     description: "12-month health",
@@ -52,6 +61,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "I'm Behind",
     mobileLabel: "Behind",
     description: "Catch-up planner",
+    secondary: true,
   },
   {
     id: "tools",
@@ -71,16 +81,31 @@ export const NAV_ITEMS: readonly NavItem[] = [
 
 export function tabFromPathname(pathname: string): AppTab {
   const clean = pathname.replace(/\/+$/, "") || "/";
+  if (clean === "/" || clean === "/app") {
+    return "home";
+  }
   const found = NAV_ITEMS.find((item) => item.route === clean);
-  return found ? found.id : "overview";
+  return found ? found.id : "home";
 }
 
 export function routeForTab(tab: AppTab): string {
-  return NAV_ITEMS.find((item) => item.id === tab)?.route ?? "/";
+  return NAV_ITEMS.find((item) => item.id === tab)?.route ?? "/app";
 }
 
 function NavIcon({ tab }: { tab: AppTab }) {
   switch (tab) {
+    case "home":
+      return (
+        <svg viewBox="0 0 20 20" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
+          <path
+            d="M3.5 9.5 10 4l6.5 5.5v6a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-6Z"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <path d="M8 17v-4.5h4V17" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+        </svg>
+      );
     case "overview":
       return (
         <svg viewBox="0 0 20 20" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
@@ -152,7 +177,9 @@ function NavIcon({ tab }: { tab: AppTab }) {
 
 function ThemeIcon({ theme }: { theme: ThemeMode }) {
   if (theme === "dark") {
-    return (
+    const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
+
+  return (
       <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" aria-hidden="true">
         <circle cx="10" cy="10" r="3.6" stroke="currentColor" strokeWidth="1.7" />
         <path
@@ -164,6 +191,8 @@ function ThemeIcon({ theme }: { theme: ThemeMode }) {
       </svg>
     );
   }
+  const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
+
   return (
     <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" aria-hidden="true">
       <path
@@ -184,7 +213,9 @@ function HeaderStatusPill({
   proxyStatus: ProxyReachability;
 }) {
   if (mode === "sample") {
-    return (
+    const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
+
+  return (
       <span
         className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-accent-soft-ink)] sm:px-2.5 sm:py-1"
         title="Offline Sample Mode: no login or network calls"
@@ -223,6 +254,8 @@ function HeaderStatusPill({
       : proxyStatus === "checking"
         ? "bg-[var(--sm-ink-subtle)]"
         : "bg-[var(--sm-red-ink)]";
+
+  const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
 
   return (
     <span
@@ -267,6 +300,8 @@ export function AppShell({
   badges,
   children,
 }: AppShellProps) {
+  const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
+
   return (
     <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur">
@@ -316,10 +351,12 @@ export function AppShell({
         >
           <div className="sticky top-22 space-y-4">
             <nav className="space-y-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 shadow-[var(--sm-shadow-card)]">
-              {NAV_ITEMS.map((item) => {
+              {primaryNav.map((item) => {
                 const isActive = activeTab === item.id;
                 const badge = badges?.[item.id];
-                return (
+                const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
+
+  return (
                   <button
                     key={item.id}
                     type="button"
@@ -363,9 +400,11 @@ export function AppShell({
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
         <div className="grid h-16 grid-cols-6 items-center px-1">
-          {NAV_ITEMS.map((item) => {
+          {primaryNav.map((item) => {
             const isActive = activeTab === item.id;
-            return (
+            const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
+
+  return (
               <button
                 key={item.id}
                 type="button"

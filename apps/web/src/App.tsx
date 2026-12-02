@@ -39,6 +39,7 @@ import { Button, Card, Mascot } from "./components/ui";
 import { AdvisorView } from "./components/views/AdvisorView";
 import { BehindView } from "./components/views/BehindView";
 import { DashboardView } from "./components/views/DashboardView";
+import { HomeView } from "./components/views/HomeView";
 import { PlansView } from "./components/views/PlansView";
 import { SettingsView } from "./components/views/SettingsView";
 import { ToolsView } from "./components/views/ToolsView";
@@ -72,7 +73,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>(() =>
     typeof window !== "undefined"
       ? tabFromPathname(window.location.pathname)
-      : "overview",
+      : "home",
   );
   const [pendingAutoFix, setPendingAutoFix] = useState(false);
 
@@ -438,6 +439,34 @@ export function App() {
         />
       ) : (
         <>
+          {activeTab === "home" && (
+            <HomeView
+              setup={setup}
+              plans={plans}
+              schedule={displayedSchedule}
+              probabilities={probabilities}
+              simulating={simulating}
+              mode={mode}
+              routing={routing}
+              onApplySetup={(nextSetup) => {
+                setSetup(nextSetup);
+                setWhatIfResult(null);
+                void persistState(nextSetup, plans);
+              }}
+              onPlanSaved={(plan) => {
+                const nextPlans = [...plans, plan];
+                setPlans(nextPlans);
+                setWhatIfResult(null);
+                setManualNotice(null);
+                void persistState(setup, nextPlans);
+              }}
+              onOpenBehind={() => navigateToTab("behind")}
+              onNavigateOverview={() => navigateToTab("overview")}
+              onLoadSampleFixture={handleLoadSampleFixture}
+              {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
+            />
+          )}
+
           {activeTab === "overview" && (
             <DashboardView
               schedule={displayedSchedule}

@@ -8,7 +8,7 @@ import {
 import { ProvenanceBadge } from "./ProvenanceBadge";
 
 interface VoiceInputButtonProps {
-  onTranscript: (text: string) => void;
+  onTranscript: (text: string, provenance?: CompletionProvenance) => void;
   disabled?: boolean;
   prominent?: boolean;
   lang?: string;
@@ -136,7 +136,7 @@ export function VoiceInputButton({
           const out = await onTranscribeAudio(blob);
           if (out.provenance) setAsrProvenance(out.provenance);
           if (out.text.trim()) {
-            onTranscript(out.text.trim());
+            onTranscript(out.text.trim(), out.provenance);
           }
         } catch {
           setVoiceError(
