@@ -62,3 +62,13 @@ export {
   type MonteCarloOptions,
   type MonteCarloResult,
 } from "./montecarlo";
+
+export { debtFreeInfo, type DebtFreeInfo } from "./insights";
+
+export {
+  buildBriefing,
+  type BriefingPeakStack,
+  type BriefingStatus,
+  type BriefingTightestMonth,
+  type ProactiveBriefing,
+} from "./briefing";

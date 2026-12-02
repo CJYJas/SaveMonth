@@ -170,3 +170,10 @@ export {
   draftBehindLetter,
   type DraftBehindLetterRequest,
 } from "./behind";
+
+export {
+  buildBriefingTemplateNote,
+  draftBriefingNote,
+  type DraftBriefingNoteRequest,
+  type DraftBriefingNoteResult,
+} from "./briefing";

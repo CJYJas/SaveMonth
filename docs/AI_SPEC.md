@@ -189,3 +189,12 @@ Supports the unified **Add & check** Home flow (`/app`) where natural speech, te
   - `INTENT-03`: `"My phone plan is 600 a month for 4 more months starting December"` -> `kind: "plan"`, `monthlyAmountSen: 60000`, `remainingInstalments: 4`, `firstDueMonth: "2026-12"`.
   - `INTENT-04`: `"I want a laptop"` -> `kind: "purchase"`, `name: "Laptop"`, `"amountSen"` in `missing`, `nextIntentQuestion` asks for `"amountSen"` first with tappable chips.
   - `INTENT-05`: `"asdf qwerty xyz"` (gibberish) -> `kind: "unclear"`, zero invented field values.
+
+## Proactive Briefing commentary (`draftBriefingNote` / `BriefingCard`)
+- **Deterministic headline & single CTA (no model required):** Headline and action label come deterministically from `buildBriefing(setup, plans)` via centralized strings (`apps/web/src/strings.ts`):
+  - `"shortfall"` -> `"Check a fix"`
+  - `"tight"` -> `"See what stacks up"`
+  - `"clear"` -> `"Check a purchase"`
+  - `"empty"` -> `"Add your first plan"`
+- **Optional ILMU explanation (`draftBriefingNote` in `packages/ai/src/briefing.ts`):** When in Live mode with non-empty plans, asks `drafter` (`completeWithCascade`) for at most **2 plain sentences** grounded against `buildSchedule(setup, plans)` via `verifyExplanationGrounding`. Any grounding mismatch or failure falls back silently to the deterministic engine template (`usedFallbackTemplate: true`).
+- **Sample mode & session dismissal:** Sample mode renders `"Aisyah's plans (Sample mode)"` clearly marked as sample without calling any network model. Card is dismissible for the current session and recomputes immediately whenever `setup` or `plans` change.

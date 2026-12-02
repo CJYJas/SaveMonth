@@ -93,3 +93,16 @@ Hand-calculated cases on Fixture F (`income 400000`, `fixed 250000`, `buffer 300
 - `MODEB-01`: `overdue = 100000`. Cash and `n=3` are `red` from every allowed start (`2026-12`, `2027-01`, `2027-02`). `n=6` from `2026-12` feasible (`parts 16666 × 5, last 16670`): Dec `73334` green, Jan `3334` amber, Feb `3334` amber, Mar `73334` green, Apr `133334` green, May `133330` green. Ranking: 1) `n=6` from `2026-12` (`tightMonths: ["2027-01", "2027-02"]`), 2) `n=12` from `2026-12` (`parts 8333 × 11, last 8337`; Jan `11667` amber, Feb `11667` amber), 3) `n=6` from `2027-01`.
 - `MODEB-02`: `overdue = 20000`. Cash from `2026-12`: net `70000` (`green`, `tightMonths: []`). Ranking: 1) `cash` `2026-12`, 2) `n=3` `2026-12` (`parts 6666, 6666, 6668`; Jan `13334` amber, Feb `13332` amber — feasible, `tightMonths: ["2027-01", "2027-02"]`).
 - `MODEB-03`: `overdue = 500000`. All allowed starts/terms produce a `red` affected month; no feasible option (empty list).
+
+## Proactive Briefing & Insights (`BRIEF-xx`)
+Pure helpers in `packages/core/src/insights.ts` and `packages/core/src/briefing.ts` wrapping `buildSchedule(setup, plans)` without editing `engine.ts`:
+- **`debtFreeInfo(setup, plans)` (`insights.ts`):** finds the first calendar month (`YYYY-MM`) from `setup.startMonth` onward with zero active plans (`instalmentFreeFrom`). Returns `null` when no plans remain active from `setup.startMonth` onward (empty plans -> `null`; Fixture F -> `"2027-04"`).
+- **`buildBriefing(setup, plans)` (`briefing.ts`):** returns:
+  `{ status: "shortfall" | "tight" | "clear" | "empty", redMonths, amberMonths, tightest: { month, netSen } | null, peakStack: { month, planIds, plansOutflowSen, incomeShareTenthsPct } | null, instalmentFreeFrom }`
+  - `status`: `"empty"` if `plans.length === 0`, else `"shortfall"` if `redMonths.length > 0`, else `"tight"` if `amberMonths.length > 0`, else `"clear"`.
+  - `tightest`: month in `schedule.months` with lowest `netSen` (ties -> earliest).
+  - `peakStack`: window month with the most active plans (ties -> highest `plansOutflowSen`, then earliest), `null` when no active plans in the window. `plansOutflowSen` sums plans only (excluding `fixedCostsSen`). `incomeShareTenthsPct` uses integer half-up rounding of `plansOutflowSen * 1000 / incomeSen` (`325` = `32.5%`, `0` if `incomeSen === 0`).
+- **Hand-calculated cases (Fixture F: `income 400000, fixed 250000, buffer 30000, start 2026-12`, Plan `A` `60000 × 4` from `2026-12`, Plan `B` `70000 × 2` from `2027-01`):**
+  - `BRIEF-01`: `status: "tight"`, `redMonths: []`, `amberMonths: ["2027-01", "2027-02"]`, `tightest: { month: "2027-01", netSen: 20000 }`, `peakStack: { month: "2027-01", planIds: ["A", "B"], plansOutflowSen: 130000, incomeShareTenthsPct: 325 }`, `instalmentFreeFrom: "2027-04"`.
+  - `BRIEF-02`: no plans -> `status: "empty"`, `redMonths: []`, `amberMonths: []`, `peakStack: null`, `instalmentFreeFrom: null`.
+  - `BRIEF-03`: Fixture F + Plan `C` (`30000 × 1` from `2027-01`): `2027-01` net `−10000` -> `status: "shortfall"`, `redMonths: ["2027-01"]`, `amberMonths: ["2027-02"]`, `tightest: { month: "2027-01", netSen: -10000 }`, `peakStack: { month: "2027-01", planIds: ["A", "B", "C"], plansOutflowSen: 160000, incomeShareTenthsPct: 400 }`, `instalmentFreeFrom: "2027-04"`.

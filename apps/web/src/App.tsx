@@ -113,6 +113,7 @@ export function App() {
   const [whatIfResult, setWhatIfResult] = useState<WhatIfResult | null>(null);
   const [fixResult, setFixResult] = useState<FixRedMonthResult | null>(null);
   const [showEvalSlide, setShowEvalSlide] = useState(false);
+  const [briefingDismissed, setBriefingDismissed] = useState(false);
   const [previewFix, setPreviewFix] = useState<VerifiedFix | null>(null);
   const [solverPreview, setSolverPreview] = useState<{
     schedule: Schedule;
@@ -461,6 +462,8 @@ export function App() {
               }}
               onOpenBehind={() => navigateToTab("behind")}
               onNavigateOverview={() => navigateToTab("overview")}
+              briefingDismissed={briefingDismissed}
+              onDismissBriefing={() => setBriefingDismissed(true)}
               onLoadSampleFixture={handleLoadSampleFixture}
               {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
             />

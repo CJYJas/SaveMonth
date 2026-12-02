@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  buildBriefing,
   buildSchedule,
   type Plan,
+  type ProactiveBriefing,
   type Schedule,
   type Setup,
   type YearMonth,
@@ -9,6 +11,7 @@ import {
 import {
   answerIntentQuestion,
   type CompletionProvenance,
+  draftBriefingNote,
   type FixRedMonthResult,
   intentToPlanDraft,
   intentToPurchase,
@@ -27,6 +30,7 @@ import {
   createSampleIntentRouting,
   createSampleRouting,
 } from "../../sample/sampleFlow";
+import { BriefingCard } from "../BriefingCard";
 import { ConfirmPlanCard } from "../ConfirmPlanCard";
 import { HardshipLetterCard } from "../FeesAndDrafterPanel";
 import { nextPlanId } from "../PlanForm";
@@ -46,6 +50,8 @@ export interface HomeViewProps {
   onPlanSaved: (plan: Plan) => void;
   onOpenBehind: () => void;
   onNavigateOverview: () => void;
+  briefingDismissed?: boolean;
+  onDismissBriefing?: () => void;
   onLoadSampleFixture?: () => void;
   onTranscribeAudio?: (audio: Blob) => Promise<{
     text: string;
@@ -120,6 +126,8 @@ export function HomeView({
   onPlanSaved,
   onOpenBehind,
   onNavigateOverview,
+  briefingDismissed: controlledDismissed,
+  onDismissBriefing,
   onLoadSampleFixture,
   onTranscribeAudio,
 }: HomeViewProps) {
@@ -153,6 +161,79 @@ export function HomeView({
   const [homeFixPreview, setHomeFixPreview] = useState<VerifiedFix | null>(null);
   const [homeFixBusy, setHomeFixBusy] = useState(false);
   const [showHardshipLetter, setShowHardshipLetter] = useState(false);
+
+  // Proactive Briefing state (session dismissible; recomputed whenever setup/plans change)
+  const [localBriefingDismissed, setLocalBriefingDismissed] = useState(false);
+  const briefingDismissed = controlledDismissed ?? localBriefingDismissed;
+  function handleDismissBriefing() {
+    if (onDismissBriefing) {
+      onDismissBriefing();
+    } else {
+      setLocalBriefingDismissed(true);
+    }
+  }
+  const [briefingNote, setBriefingNote] = useState<{
+    text: string;
+    provenance?: CompletionProvenance;
+  } | null>(null);
+  const intentInputRef = useRef<HTMLInputElement | null>(null);
+
+  const briefing = useMemo(
+    () => (setup ? buildBriefing(setup, plans) : null),
+    [setup, plans],
+  );
+
+  const plansSignature = useMemo(
+    () =>
+      JSON.stringify({
+        setup,
+        plans: plans.map((p) => [
+          p.id,
+          p.monthlyAmountSen,
+          p.remainingInstalments,
+          p.firstDueMonth,
+        ]),
+      }),
+    [setup, plans],
+  );
+
+  useEffect(() => {
+    setBriefingNote(null);
+    if (
+      !setup ||
+      !briefing ||
+      briefing.status === "empty" ||
+      mode !== "live" ||
+      !routing
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void draftBriefingNote({ setup, plans, briefing, routing }).then((res) => {
+      if (cancelled) return;
+      if (!res.usedFallbackTemplate) {
+        setBriefingNote({
+          text: res.text,
+          ...(res.provenance ? { provenance: res.provenance } : {}),
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [plansSignature, mode, routing]);
+
+  function handleBriefingAction(status: ProactiveBriefing["status"]) {
+    if (status === "shortfall") {
+      void handleFixIt();
+      return;
+    }
+    if (status === "tight") {
+      onNavigateOverview();
+      return;
+    }
+    intentInputRef.current?.focus();
+  }
 
   function openBudgetEditor() {
     setBudgetFields(setupToFormFields(setup));
@@ -339,6 +420,20 @@ export function HomeView({
         </button>
       </div>
 
+      {/* Stage 1 Proactive Briefing (dismissible for session; recomputed on plan changes) */}
+      {briefing && !briefingDismissed && (
+        <BriefingCard
+          briefing={briefing}
+          mode={mode}
+          narrativeText={briefingNote?.text ?? null}
+          {...(briefingNote?.provenance
+            ? { narrativeProvenance: briefingNote.provenance }
+            : {})}
+          onAction={handleBriefingAction}
+          onDismiss={handleDismissBriefing}
+        />
+      )}
+
       {/* Compact inline budget strip synced with Settings */}
       <Card padding="sm" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -508,6 +603,7 @@ export function HomeView({
               Speak, type a purchase or instalment plan, or drop a screenshot
             </label>
             <input
+              ref={intentInputRef}
               id="home-intent-input"
               type="text"
               value={inputText}
