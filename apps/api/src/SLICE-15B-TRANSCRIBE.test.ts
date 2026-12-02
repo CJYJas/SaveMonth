@@ -107,6 +107,7 @@ describe("SLICE-15b transcribe proxy plumbing (ilmu-asr-v4.2)", () => {
       audioSeconds: 3.1,
     });
     expect(store.counts.get("quota:user_voice:2026-11-30")).toBe(1);
+    expect(logs[0]?.role).toBe("transcribe");
     const logSerialized = JSON.stringify(logs);
     expect(logSerialized).not.toContain("RIFF_FAKE_WAV");
     expect(logSerialized).not.toContain("Boleh saya beli");

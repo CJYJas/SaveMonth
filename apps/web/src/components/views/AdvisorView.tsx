@@ -1,4 +1,4 @@
-import type { Plan, Purchase, Schedule, Setup } from "@safemonth/core";
+import type { Plan, Purchase, Schedule, Setup, YearMonth } from "@safemonth/core";
 import type {
   CompletionProvenance,
   FixRedMonthResult,
@@ -20,6 +20,7 @@ interface AdvisorViewProps {
   activeSchedule: Schedule | null;
   fixResult: FixRedMonthResult | null;
   pendingAutoFix: boolean;
+  targetFixMonth?: YearMonth | null;
   hasPreviewApplied: boolean;
   onAutoFixConsumed: () => void;
   onResult: (result: WhatIfResult) => void;
@@ -44,6 +45,7 @@ export function AdvisorView({
   activeSchedule,
   fixResult,
   pendingAutoFix,
+  targetFixMonth = null,
   hasPreviewApplied,
   onAutoFixConsumed,
   onResult,
@@ -85,6 +87,7 @@ export function AdvisorView({
             activeSchedule={activeSchedule}
             fixResult={fixResult}
             pendingAutoFix={pendingAutoFix}
+            targetFixMonth={targetFixMonth}
             onAutoFixConsumed={onAutoFixConsumed}
             onResult={onResult}
             onFixResult={onFixResult}

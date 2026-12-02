@@ -12,6 +12,26 @@ import { Button, Card, Notice } from "../components/ui";
 export type AppMode = "sample" | "live";
 export type TokenGetter = () => Promise<string | null>;
 
+/**
+ * Local dev auth bypass is permitted ONLY during Vite dev mode (`DEV === true`, `PROD !== true`).
+ * Production builds compile `import.meta.env.DEV` to `false` so Vite/Rollup strips bypass code.
+ */
+export function isDevBypassEnabled(
+  env: {
+    DEV?: boolean;
+    PROD?: boolean;
+    MODE?: string;
+    VITE_DEV_BYPASS_AUTH?: string;
+  } = import.meta.env,
+): boolean {
+  return (
+    env.DEV === true &&
+    env.PROD !== true &&
+    env.MODE !== "production" &&
+    env.VITE_DEV_BYPASS_AUTH === "true"
+  );
+}
+
 interface AuthControlsProps {
   publishableKey: string | undefined;
   mode: AppMode;
@@ -89,12 +109,15 @@ export function AuthControls({
   mode,
   onModeChange,
   onTokenGetterChange,
-  devBypassAuth = import.meta.env.DEV &&
-    import.meta.env.VITE_DEV_BYPASS_AUTH === "true",
+  devBypassAuth = isDevBypassEnabled(),
   variant = "panel",
 }: AuthControlsProps) {
   const key = publishableKey?.trim();
-  const bypassActive = !key && devBypassAuth;
+  // Hard compile-time guard: import.meta.env.DEV is false in `vite build`,
+  // ensuring production bundles strip dev bypass code even if VITE_DEV_BYPASS_AUTH=true.
+  const bypassAllowed =
+    import.meta.env.DEV && !import.meta.env.PROD && import.meta.env.MODE !== "production";
+  const bypassActive = bypassAllowed && !key && devBypassAuth;
 
   useEffect(() => {
     if (!onTokenGetterChange) return;
@@ -136,8 +159,8 @@ export function AuthControls({
               <span className="font-semibold text-[var(--sm-ink)]">
                 Access Mode:{" "}
               </span>
-              Local dev auth bypass is enabled so Live mode routes to{" "}
-              <code>/api/llm</code> without Clerk.
+              Sample mode works without login. Local dev auth bypass is enabled
+              so Live mode routes to <code>/api/llm</code>.
             </div>
             <ModeToggle
               mode={mode}
@@ -146,8 +169,10 @@ export function AuthControls({
             />
           </div>
           <Notice tone="warning">
-            Local development only (<code>DEV_BYPASS_AUTH</code>). Production
-            deployments always require Clerk JWT verification.
+            Live AI sign-in is not configured (
+            <code>VITE_CLERK_PUBLISHABLE_KEY</code> unset). Local dev auth bypass
+            active (<code>DEV_BYPASS_AUTH</code>); production deployments always
+            require Clerk JWT verification.
           </Notice>
         </Card>
       );

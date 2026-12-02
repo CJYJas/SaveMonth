@@ -23,17 +23,21 @@ import {
 import {
   type AppMode,
   AuthControls,
+  isDevBypassEnabled,
   type TokenGetter,
 } from "./auth/AuthControls";
 import {
   AppShell,
   type AppTab,
   type ProxyReachability,
+  routeForTab,
+  tabFromPathname,
 } from "./components/layout/AppShell";
 import { nextPlanId } from "./components/PlanForm";
 import { StorageControls } from "./components/StorageControls";
 import { Button, Card, Mascot } from "./components/ui";
 import { AdvisorView } from "./components/views/AdvisorView";
+import { BehindView } from "./components/views/BehindView";
 import { DashboardView } from "./components/views/DashboardView";
 import { PlansView } from "./components/views/PlansView";
 import { SettingsView } from "./components/views/SettingsView";
@@ -55,8 +59,7 @@ import {
 
 export function App() {
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
-  const devBypassAuth =
-    import.meta.env.DEV && import.meta.env.VITE_DEV_BYPASS_AUTH === "true";
+  const devBypassAuth = isDevBypassEnabled(import.meta.env);
 
   const [mode, setMode] = useState<AppMode>(
     publishableKey || devBypassAuth ? "live" : "sample",
@@ -66,8 +69,32 @@ export function App() {
     publishableKey || devBypassAuth ? "checking" : "sample",
   );
   const [theme, setTheme] = useState<ThemeMode>(() => resolveInitialTheme());
-  const [activeTab, setActiveTab] = useState<AppTab>("overview");
+  const [activeTab, setActiveTab] = useState<AppTab>(() =>
+    typeof window !== "undefined"
+      ? tabFromPathname(window.location.pathname)
+      : "overview",
+  );
   const [pendingAutoFix, setPendingAutoFix] = useState(false);
+
+  function navigateToTab(nextTab: AppTab) {
+    setActiveTab(nextTab);
+    if (typeof window !== "undefined" && window.history?.pushState) {
+      const nextRoute = routeForTab(nextTab);
+      if (window.location.pathname !== nextRoute) {
+        window.history.pushState(null, "", nextRoute);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    function onPopState() {
+      setActiveTab(tabFromPathname(window.location.pathname));
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+  const [targetFixMonth, setTargetFixMonth] = useState<YearMonth | null>(null);
 
   const [fallbackEnabled, setFallbackEnabled] = useState(false);
   const [manualNotice, setManualNotice] = useState<string | null>(null);
@@ -233,7 +260,7 @@ export function App() {
     setPreviewFix(null);
     setSolverPreview(null);
     void persistState(SAMPLE_FIXTURE_SETUP, plans);
-    setActiveTab("overview");
+    navigateToTab("overview");
   }
 
   function handleLoadSampleFixture() {
@@ -244,7 +271,7 @@ export function App() {
     setPreviewFix(null);
     setSolverPreview(null);
     void persistState(SAMPLE_FIXTURE_SETUP, SAMPLE_FIXTURE_PLANS);
-    setActiveTab("overview");
+    navigateToTab("overview");
   }
 
   function handleToggleTheme() {
@@ -362,7 +389,7 @@ export function App() {
   return (
     <AppShell
       activeTab={activeTab}
-      onTabChange={setActiveTab}
+      onTabChange={navigateToTab}
       theme={theme}
       onToggleTheme={handleToggleTheme}
       mode={mode}
@@ -426,13 +453,15 @@ export function App() {
                 setFixResult(null);
                 setPreviewFix(null);
                 setSolverPreview(null);
+                setTargetFixMonth(null);
               }}
-              onFixItMonth={() => {
-                setActiveTab("advisor");
+              onFixItMonth={(month) => {
+                setTargetFixMonth(month);
+                navigateToTab("advisor");
                 setPendingAutoFix(true);
               }}
-              onOpenSettings={() => setActiveTab("settings")}
-              onOpenPlans={() => setActiveTab("plans")}
+              onOpenSettings={() => navigateToTab("settings")}
+              onOpenPlans={() => navigateToTab("plans")}
               onLoadSampleFixture={handleLoadSampleFixture}
             />
           )}
@@ -481,6 +510,7 @@ export function App() {
               activeSchedule={displayedSchedule}
               fixResult={fixResult}
               pendingAutoFix={pendingAutoFix}
+              targetFixMonth={targetFixMonth}
               hasPreviewApplied={Boolean(previewFix || solverPreview)}
               onAutoFixConsumed={() => setPendingAutoFix(false)}
               onResult={(res) => {
@@ -488,6 +518,7 @@ export function App() {
                 setFixResult(null);
                 setPreviewFix(null);
                 setSolverPreview(null);
+                setTargetFixMonth(null);
               }}
               onFixResult={setFixResult}
               onApplyFix={(fix) => {
@@ -504,8 +535,23 @@ export function App() {
                 setPreviewFix(null);
                 setSolverPreview(opt);
               }}
-              onOpenOverview={() => setActiveTab("overview")}
+              onOpenOverview={() => navigateToTab("overview")}
               {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
+            />
+          )}
+
+          {activeTab === "behind" && (
+            <BehindView
+              setup={setup}
+              plans={plans}
+              routing={routing}
+              mode={mode}
+              onPreviewProposal={(opt) => {
+                setPreviewFix(null);
+                setSolverPreview(opt);
+                navigateToTab("overview");
+              }}
+              onOpenSettings={() => navigateToTab("settings")}
             />
           )}
 

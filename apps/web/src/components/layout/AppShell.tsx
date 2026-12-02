@@ -3,7 +3,13 @@ import type { AppMode } from "../../auth/AuthControls";
 import type { ThemeMode } from "../../theme";
 import { Mascot } from "../ui";
 
-export type AppTab = "overview" | "plans" | "advisor" | "tools" | "settings";
+export type AppTab =
+  | "overview"
+  | "plans"
+  | "advisor"
+  | "behind"
+  | "tools"
+  | "settings";
 export type ProxyReachability =
   | "sample"
   | "checking"
@@ -12,6 +18,7 @@ export type ProxyReachability =
 
 interface NavItem {
   id: AppTab;
+  route: string;
   label: string;
   mobileLabel: string;
   description: string;
@@ -20,35 +27,57 @@ interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   {
     id: "overview",
+    route: "/",
     label: "Overview",
     mobileLabel: "Overview",
     description: "12-month health",
   },
   {
     id: "plans",
+    route: "/app/plans",
     label: "Plans",
     mobileLabel: "Plans",
     description: "Scan & active BNPL",
   },
   {
     id: "advisor",
+    route: "/app/advisor",
     label: "Ask AI",
     mobileLabel: "Ask AI",
     description: "What-if & solver",
   },
   {
+    id: "behind",
+    route: "/app/behind",
+    label: "I'm Behind",
+    mobileLabel: "Behind",
+    description: "Catch-up planner",
+  },
+  {
     id: "tools",
+    route: "/app/tools",
     label: "Tools",
     mobileLabel: "Tools",
     description: "Fees & letter draft",
   },
   {
     id: "settings",
+    route: "/app/settings",
     label: "Settings",
     mobileLabel: "Settings",
     description: "Setup & storage",
   },
 ];
+
+export function tabFromPathname(pathname: string): AppTab {
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  const found = NAV_ITEMS.find((item) => item.route === clean);
+  return found ? found.id : "overview";
+}
+
+export function routeForTab(tab: AppTab): string {
+  return NAV_ITEMS.find((item) => item.id === tab)?.route ?? "/";
+}
 
 function NavIcon({ tab }: { tab: AppTab }) {
   switch (tab) {
@@ -79,6 +108,19 @@ function NavIcon({ tab }: { tab: AppTab }) {
           />
           <circle cx="8" cy="8.2" r="0.9" fill="currentColor" />
           <circle cx="12" cy="8.2" r="0.9" fill="currentColor" />
+        </svg>
+      );
+    case "behind":
+      return (
+        <svg viewBox="0 0 20 20" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.6" />
+          <path
+            d="M10 6.2v4.1l2.8 1.7"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </svg>
       );
     case "tools":
@@ -144,14 +186,22 @@ function HeaderStatusPill({
   if (mode === "sample") {
     return (
       <span
-        className="hidden items-center gap-1.5 rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--sm-accent-soft-ink)] lg:inline-flex"
+        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-accent-soft-ink)] sm:px-2.5 sm:py-1"
         title="Offline Sample Mode: no login or network calls"
       >
-        <span className="h-2 w-2 rounded-full bg-[var(--sm-accent)]" />
-        Sample · Offline
+        <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--sm-accent)]" />
+        <span className="sm:hidden">Sample</span>
+        <span className="hidden sm:inline">Sample · Offline</span>
       </span>
     );
   }
+
+  const shortLabel =
+    proxyStatus === "connected"
+      ? "Live · OK"
+      : proxyStatus === "checking"
+        ? "Live · ..."
+        : "Live · Off";
 
   const label =
     proxyStatus === "connected"
@@ -176,10 +226,12 @@ function HeaderStatusPill({
 
   return (
     <span
-      className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${tone}`}
+      title={label}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold sm:px-2.5 sm:py-1 ${tone}`}
     >
-      <span className={`h-2 w-2 rounded-full ${dot}`} />
-      {label}
+      <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
+      <span className="sm:hidden">{shortLabel}</span>
+      <span className="hidden sm:inline">{label}</span>
     </span>
   );
 }
@@ -310,7 +362,7 @@ export function AppShell({
         aria-label="Mobile navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
-        <div className="grid h-16 grid-cols-5 items-center px-1">
+        <div className="grid h-16 grid-cols-6 items-center px-1">
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -319,7 +371,7 @@ export function AppShell({
                 type="button"
                 aria-current={isActive ? "page" : undefined}
                 onClick={() => onTabChange(item.id)}
-                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-[10px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] sm:text-[11px] ${
                   isActive
                     ? "text-[var(--accent-primary)]"
                     : "text-[var(--text-secondary)]"

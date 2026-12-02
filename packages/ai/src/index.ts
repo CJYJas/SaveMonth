@@ -141,3 +141,9 @@ export {
   type DraftHardshipRequest,
   type DraftHardshipResult,
 } from "./drafter";
+
+export {
+  buildBehindLetterTemplate,
+  draftBehindLetter,
+  type DraftBehindLetterRequest,
+} from "./behind";

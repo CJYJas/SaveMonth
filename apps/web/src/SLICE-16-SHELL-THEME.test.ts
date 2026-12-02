@@ -1,11 +1,13 @@
 import type { ServerResponse } from "node:http";
+import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { build as viteBuild } from "vite";
 import { describe, expect, it } from "vitest";
 import { buildSchedule, type YearMonth } from "@safemonth/core";
 import samplePlans from "../../../data/sample-plans.json";
 import { createLlmDevMiddleware } from "../viteLlmMiddleware.ts";
-import { AuthControls } from "./auth/AuthControls";
+import { AuthControls, isDevBypassEnabled } from "./auth/AuthControls";
 import { AppShell } from "./components/layout/AppShell";
 import { AdvisorView } from "./components/views/AdvisorView";
 import { DashboardView } from "./components/views/DashboardView";
@@ -107,8 +109,8 @@ describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => 
     expect(postStatus).toBe(405);
   });
 
-  it("AuthControls enables Live mode when devBypassAuth is true and renders header status", () => {
-    const html = renderToStaticMarkup(
+  it("AuthControls enables Live mode when devBypassAuth is true and keeps Sample mode available", () => {
+    const bypassHtml = renderToStaticMarkup(
       createElement(AuthControls, {
         publishableKey: undefined,
         devBypassAuth: true,
@@ -116,8 +118,72 @@ describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => 
         onModeChange: () => {},
       }),
     );
-    expect(html).toContain("Local dev auth bypass");
-    expect(html).not.toContain("Live AI sign-in is not configured");
+    expect(bypassHtml).toContain("Local dev auth bypass");
+    expect(bypassHtml).toContain("without login");
+    expect(bypassHtml).not.toContain('disabled=""');
+
+    const noBypassHtml = renderToStaticMarkup(
+      createElement(AuthControls, {
+        publishableKey: undefined,
+        devBypassAuth: false,
+        mode: "sample",
+        onModeChange: () => {},
+      }),
+    );
+    expect(noBypassHtml).toContain("Live AI sign-in is not configured");
+    expect(noBypassHtml).toContain("disabled");
+  });
+
+  it("production build ignores VITE_DEV_BYPASS_AUTH=true and omits dev-bypass from compiled bundle", async () => {
+    expect(
+      isDevBypassEnabled({
+        DEV: false,
+        PROD: true,
+        MODE: "production",
+        VITE_DEV_BYPASS_AUTH: "true",
+      }),
+    ).toBe(false);
+    expect(
+      isDevBypassEnabled({
+        DEV: true,
+        PROD: false,
+        MODE: "development",
+        VITE_DEV_BYPASS_AUTH: "true",
+      }),
+    ).toBe(true);
+
+    const prevFlag = process.env.VITE_DEV_BYPASS_AUTH;
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.VITE_DEV_BYPASS_AUTH = "true";
+    process.env.NODE_ENV = "production";
+    try {
+      const webRoot = path.resolve(import.meta.dirname, "..");
+      const output = await viteBuild({
+        configFile: path.resolve(webRoot, "vite.config.ts"),
+        root: webRoot,
+        mode: "production",
+        logLevel: "silent",
+        build: {
+          write: false,
+        },
+      });
+
+      const bundles = Array.isArray(output) ? output : [output];
+      const chunks = bundles.flatMap((b) =>
+        "output" in b
+          ? b.output.filter((item) => item.type === "chunk").map((c) => c.code)
+          : [],
+      );
+      expect(chunks.length).toBeGreaterThan(0);
+      const joined = chunks.join("\n");
+      expect(joined).not.toContain("dev-bypass");
+      expect(joined).not.toContain("Local dev auth bypass");
+    } finally {
+      if (prevFlag === undefined) delete process.env.VITE_DEV_BYPASS_AUTH;
+      else process.env.VITE_DEV_BYPASS_AUTH = prevFlag;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+    }
   });
 
   it("renders adaptive AppShell and all 5 focused views cleanly", () => {
@@ -177,6 +243,8 @@ describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => 
     );
     expect(plansHtml).toContain("Import Plan from Screenshot or Text");
     expect(plansHtml).toContain("2. Instalment &amp; BNPL Plans");
+    expect(plansHtml).toContain("Scan or Paste");
+    expect(plansHtml).toContain("Active Plans (2)");
 
     const advisorHtml = renderToStaticMarkup(
       createElement(AdvisorView, {
@@ -188,6 +256,7 @@ describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => 
         activeSchedule: schedule,
         fixResult: null,
         pendingAutoFix: false,
+        targetFixMonth: "2027-03",
         hasPreviewApplied: false,
         onAutoFixConsumed: () => {},
         onResult: () => {},
@@ -200,6 +269,7 @@ describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => 
     );
     expect(advisorHtml).toContain("Ask a What-If");
     expect(advisorHtml).toContain("Constrained Option Search");
+    expect(advisorHtml).toContain("Shortfall month selected: 2027-03");
 
     const toolsHtml = renderToStaticMarkup(
       createElement(ToolsView, {
@@ -220,7 +290,7 @@ describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => 
         proxyStatus: "sample",
         setup: samplePlans.setup,
         onApplySetup: () => {},
-        showEvalSlide: false,
+        showEvalSlide: true,
         onToggleEvalSlide: () => {},
         onLoadSampleSetup: () => {},
         onLoadSampleFixture: () => {},
@@ -236,5 +306,8 @@ describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => 
     expect(settingsHtml).toContain("1. Monthly Setup");
     expect(settingsHtml).toContain("AI Proxy &amp; Access Status");
     expect(settingsHtml).toContain("Device Storage");
+    expect(settingsHtml).toContain('role="dialog"');
+    expect(settingsHtml).toContain("Close Eval Slide");
+    expect(dashHtml).toContain("Live · OK");
   });
 });

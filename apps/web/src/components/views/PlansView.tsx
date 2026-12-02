@@ -1,9 +1,10 @@
+import { useState } from "react";
 import type { Plan, Setup } from "@safemonth/core";
 import type { CompletionProvenance, RoleRouting } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
 import { PlanForm } from "../PlanForm";
 import { PlanImportPanel } from "../PlanImportPanel";
-import { Notice } from "../ui";
+import { Button, Notice } from "../ui";
 
 interface PlansViewProps {
   setup: Setup | null;
@@ -38,28 +39,73 @@ export function PlansView({
   onRemovePlan,
   onTranscribeAudio,
 }: PlansViewProps) {
+  const [mobileSection, setMobileSection] = useState<"scan" | "active">(
+    "scan",
+  );
+
   return (
     <div className="space-y-4">
       {manualNotice && <Notice tone="warning">{manualNotice}</Notice>}
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-        <PlanImportPanel
-          setup={setup}
-          existingPlans={plans}
-          routing={routing}
-          mode={mode}
-          fallbackEnabled={fallbackEnabled}
-          nextPlanId={nextPlanId}
-          onPlanConfirmed={onPlanConfirmed}
-          onOpenManualForm={onOpenManualForm}
-          {...(onTranscribeAudio ? { onTranscribeAudio } : {})}
-        />
+      <div
+        className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 lg:hidden"
+        role="tablist"
+        aria-label="Plans sections"
+      >
+        <Button
+          type="button"
+          role="tab"
+          aria-selected={mobileSection === "scan"}
+          variant={mobileSection === "scan" ? "primary" : "ghost"}
+          compact
+          className="w-full"
+          onClick={() => setMobileSection("scan")}
+        >
+          Scan or Paste
+        </Button>
+        <Button
+          type="button"
+          role="tab"
+          aria-selected={mobileSection === "active"}
+          variant={mobileSection === "active" ? "primary" : "ghost"}
+          compact
+          className="w-full"
+          onClick={() => setMobileSection("active")}
+        >
+          Active Plans ({plans.length})
+        </Button>
+      </div>
 
-        <PlanForm
-          plans={plans}
-          onAddPlan={onAddPlan}
-          onRemovePlan={onRemovePlan}
-        />
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <div className={mobileSection === "scan" ? "block" : "hidden lg:block"}>
+          <PlanImportPanel
+            setup={setup}
+            existingPlans={plans}
+            routing={routing}
+            mode={mode}
+            fallbackEnabled={fallbackEnabled}
+            nextPlanId={nextPlanId}
+            onPlanConfirmed={(plan) => {
+              onPlanConfirmed(plan);
+              setMobileSection("active");
+            }}
+            onOpenManualForm={(reason) => {
+              onOpenManualForm(reason);
+              setMobileSection("active");
+            }}
+            {...(onTranscribeAudio ? { onTranscribeAudio } : {})}
+          />
+        </div>
+
+        <div
+          className={mobileSection === "active" ? "block" : "hidden lg:block"}
+        >
+          <PlanForm
+            plans={plans}
+            onAddPlan={onAddPlan}
+            onRemovePlan={onRemovePlan}
+          />
+        </div>
       </div>
     </div>
   );

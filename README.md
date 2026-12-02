@@ -42,6 +42,7 @@ This repository is configured for **Vercel** via [vercel.json](./vercel.json):
 Before deploying, configure all variables from `.env.example` in your Vercel Project Environment Variables:
 - Mark `CLERK_SECRET_KEY`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, and related server variables for server/functions only.
 - Set `VITE_CLERK_PUBLISHABLE_KEY` for the Vite frontend build.
+- **WARNING: NEVER set `VITE_DEV_BYPASS_AUTH` or `DEV_BYPASS_AUTH` in Vercel** (or any production environment). Production builds ignore `VITE_DEV_BYPASS_AUTH` at compile time (`import.meta.env.DEV === false`), and the deployed serverless endpoint (`api/llm.ts`) always enforces Clerk JWT verification.
 
 ## Evaluation & Real Screenshots
 

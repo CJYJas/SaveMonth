@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { Setup } from "@safemonth/core";
 import type { AppMode } from "../../auth/AuthControls";
 import { SAMPLE_EVAL_REPORT } from "../../sample/sampleEvalReport";
@@ -49,6 +50,17 @@ export function SettingsView({
 }: SettingsViewProps) {
   const hasClerk = Boolean(publishableKey?.trim());
 
+  useEffect(() => {
+    if (!showEvalSlide || typeof window === "undefined") return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        onToggleEvalSlide();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showEvalSlide, onToggleEvalSlide]);
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
@@ -82,21 +94,24 @@ export function SettingsView({
               </Notice>
             )}
 
-            {!hasClerk && devBypassAuth && (
-              <Notice tone="warning">
-                Local dev auth bypass is active (<code>DEV_BYPASS_AUTH</code>).
-                Clerk JWT remains mandatory in production deployments.
-              </Notice>
-            )}
+            {import.meta.env.DEV &&
+              !import.meta.env.PROD &&
+              !hasClerk &&
+              devBypassAuth && (
+                <Notice tone="warning">
+                  Local dev auth bypass is active (<code>DEV_BYPASS_AUTH</code>).
+                  Clerk JWT remains mandatory in production deployments.
+                </Notice>
+              )}
 
-            {!hasClerk && !devBypassAuth && (
-              <Notice tone="info">
-                Clerk sign-in is not configured (<code>VITE_CLERK_PUBLISHABLE_KEY</code>{" "}
-                unset). Switch <code>VITE_DEV_BYPASS_AUTH=true</code> and{" "}
-                <code>DEV_BYPASS_AUTH=true</code> in <code>.env</code> for local
-                live ILMU testing without Clerk.
-              </Notice>
-            )}
+            {!hasClerk &&
+              (!import.meta.env.DEV || import.meta.env.PROD || !devBypassAuth) && (
+                <Notice tone="info">
+                  Clerk sign-in is not configured (
+                  <code>VITE_CLERK_PUBLISHABLE_KEY</code> unset). Sample mode
+                  works locally without login.
+                </Notice>
+              )}
           </Card>
 
           {mode === "sample" && (
@@ -150,7 +165,35 @@ export function SettingsView({
         </div>
       </div>
 
-      {showEvalSlide && <EvalSummarySlide report={SAMPLE_EVAL_REPORT} />}
+      {showEvalSlide && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Evaluation Summary"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          onClick={onToggleEvalSlide}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-app)] p-4 shadow-2xl sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-[var(--sm-ink-muted)]">
+                Benchmark &amp; Safety Report
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                compact
+                onClick={onToggleEvalSlide}
+              >
+                Close Eval Slide
+              </Button>
+            </div>
+            <EvalSummarySlide report={SAMPLE_EVAL_REPORT} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

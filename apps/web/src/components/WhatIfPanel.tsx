@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Plan, Schedule, Setup } from "@safemonth/core";
+import type { Plan, Schedule, Setup, YearMonth } from "@safemonth/core";
 import {
   type CompletionProvenance,
   type FixRedMonthResult,
@@ -28,6 +28,7 @@ interface WhatIfPanelProps {
   activeSchedule?: Schedule | null;
   fixResult?: FixRedMonthResult | null;
   pendingAutoFix?: boolean;
+  targetFixMonth?: YearMonth | null;
   onAutoFixConsumed?: () => void;
   onResult: (result: WhatIfResult) => void;
   onFixResult?: (result: FixRedMonthResult) => void;
@@ -48,6 +49,7 @@ export function WhatIfPanel({
   activeSchedule,
   fixResult,
   pendingAutoFix = false,
+  targetFixMonth = null,
   onAutoFixConsumed,
   onResult,
   onFixResult,
@@ -188,6 +190,7 @@ export function WhatIfPanel({
           className="sm-input min-w-0 flex-1 basis-60"
         />
         <VoiceInputButton
+          prominent
           disabled={busy}
           onTranscript={(transcript) => setQuestion(transcript)}
           {...(mode === "live" && onTranscribeAudio ? { onTranscribeAudio } : {})}
@@ -250,8 +253,9 @@ export function WhatIfPanel({
         <Card tone="danger" padding="sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs font-semibold text-[var(--sm-red-ink)]">
-              Your 12-month schedule has at least one red month. Want to check
-              safer timing or instalment spreads?
+              {targetFixMonth
+                ? `Shortfall month selected: ${targetFixMonth}. Check safer timing or instalment spreads?`
+                : "Your 12-month schedule has at least one red month. Want to check safer timing or instalment spreads?"}
             </span>
             <Button
               type="button"

@@ -130,3 +130,12 @@ Writes a hardship/restructuring request using schedule figures. Same number-grou
 Inputs: `/eval/screenshots` with `labels.json` (ground-truth fields and a condition tag: clean, blurry, cropped, Malay, mixed).
 Report: field accuracy per condition; calibration (confidence bucket vs actual accuracy); risk–coverage (accuracy of fields above a confidence threshold, and fraction covered); verifier rejection rate for the agent; hallucination rate (figures failing grounding) with validators off vs on. Print tables and write `eval/results.json`.
 Use at least 30 labelled screenshots; mark synthetic ones as synthetic.
+
+## Mode B — "I'm behind" catch-up planner & letter (`/app/behind`)
+Supports users who already have overdue amounts without inventing numbers or collecting PII:
+- **Inputs:** `overdueAmount` (RM, normalised via `core/normaliser.ts`), optional `lateInstalments` count (positive integer), optional issuer label. **No PII fields** (never ask for NRIC, account numbers, email, or phone).
+- **Engine wrapper:** `solveBehindProposals(setup, plans, overdueAmountSen)` wraps `solvePurchase` (`{ name: "Overdue amount", amountSen }`), filtering start months to `setup.startMonth..setup.startMonth+2`, ranking by earliest start then shorter term (`1, 3, 6, 12`), and attaching `tightMonths` (amber affected months). See `ENGINE_SPEC.md` (`MODEB-01..03`).
+- **No late-fee estimation:** a fee may be referenced only if `analyzeFees` (Role 4) produced a verified, quoted clause.
+- **Issuer-decides notice & empty state:** UI explicitly states proposals are **not agreed arrangements** and **the issuer decides**. When `proposals` is empty, show a calm message stating no plan fits without a red month, alongside a **static (non-model-generated)** AKPK credit counselling line (exact contact text supplied by owner; never invent contact details).
+- **Letter drafting:** reuses `draftHardshipLetter` (Role 5 cascade + `verifyExplanationGrounding` + provenance) with `[Your name]` and `[Account number]` placeholders. Grounding rejects any wrong RM figure or month; letter must not claim unstated late instalment counts or uncomputed figures; user edits before copying; app never sends anything.
+- **Sample mode & route:** reachable at `/app/behind` consistent with app navigation/router layout, with offline precomputed Sample mode support.

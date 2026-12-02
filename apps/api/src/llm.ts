@@ -14,6 +14,7 @@ const ALLOWED_ROLES = new Set([
   "constraints",
   "fees",
   "drafter",
+  "transcribe",
 ]);
 
 export interface LlmProxyRequest {

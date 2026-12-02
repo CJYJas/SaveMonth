@@ -79,3 +79,17 @@ Decision space for `{ name, amountSen }` (with optional `interestByTermSen`, def
   - `protect_savings{20000}` (threshold `50000`): `n=6` from 2027-03 (`net 40000 < 50000`) is rejected; `n=12` from 2027-03 (`net 65000 >= 50000`) is #1; `n=3` from 2027-04 (`net 50000 >= 50000`) is #2.
   - `protect_savings{20001}` (threshold `50001`): `n=3` from 2027-04 (`50000 < 50001`) is also rejected; top entries: 1) `n=12` from 2027-03, 2) `n=6` from 2027-04, 3) `n=12` from 2027-04.
 - SOLVE-05: Baseline red month outside affected months (e.g. F + Plan C `150000 × 1` in `2026-12`, making `2026-12` baseline net `−60000` red) + 300000 purchase: `baselineRedMonths` returns `["2026-12"]`, while options affecting only non-red months (e.g. `n=6` from 2027-03) remain feasible.
+
+## Mode B — "I'm behind" (`MODEB-xx`)
+Wraps `solvePurchase(setup, plans, { name: "Overdue amount", amountSen: overdueAmountSen }, [])` without changing `engine.ts` or `solver.ts`, then post-filters and re-ranks results:
+- **Terms:** `1` (cash), `3`, `6`, `12` (`totalInterestSen = 0`, no late-fee estimation).
+- **Allowed start months:** `setup.startMonth` through `setup.startMonth + 2` inclusive (filtered in the Mode B wrapper).
+- **Feasibility:** no `red` month among affected months (`purchaseOutflowSen > 0`, existing `solver.ts` rule).
+- **Ranking:** earliest start month (`purchase.month`), then shorter term (`1 < 3 < 6 < 12`).
+- **Metadata per proposal:** `tightMonths` lists every affected month (`purchaseOutflowSen > 0`) whose schedule status is `"amber"`.
+- **Empty result:** valid; returns `proposals: []` when no allowed candidate keeps affected months out of `red`.
+
+Hand-calculated cases on Fixture F (`income 400000`, `fixed 250000`, `buffer 30000`, `start 2026-12`; baseline nets: Dec `90000` green, Jan `20000` amber, Feb `20000` amber, Mar `90000` green, Apr+ `150000` green):
+- `MODEB-01`: `overdue = 100000`. Cash and `n=3` are `red` from every allowed start (`2026-12`, `2027-01`, `2027-02`). `n=6` from `2026-12` feasible (`parts 16666 × 5, last 16670`): Dec `73334` green, Jan `3334` amber, Feb `3334` amber, Mar `73334` green, Apr `133334` green, May `133330` green. Ranking: 1) `n=6` from `2026-12` (`tightMonths: ["2027-01", "2027-02"]`), 2) `n=12` from `2026-12` (`parts 8333 × 11, last 8337`; Jan `11667` amber, Feb `11667` amber), 3) `n=6` from `2027-01`.
+- `MODEB-02`: `overdue = 20000`. Cash from `2026-12`: net `70000` (`green`, `tightMonths: []`). Ranking: 1) `cash` `2026-12`, 2) `n=3` `2026-12` (`parts 6666, 6666, 6668`; Jan `13334` amber, Feb `13332` amber — feasible, `tightMonths: ["2027-01", "2027-02"]`).
+- `MODEB-03`: `overdue = 500000`. All allowed starts/terms produce a `red` affected month; no feasible option (empty list).

@@ -10,6 +10,7 @@ import { ProvenanceBadge } from "./ProvenanceBadge";
 interface VoiceInputButtonProps {
   onTranscript: (text: string) => void;
   disabled?: boolean;
+  prominent?: boolean;
   lang?: string;
   isSupportedCheck?: () => boolean;
   recognitionFactory?: SpeechRecognitionFactory | null;
@@ -70,6 +71,7 @@ async function recordAudioClip(
 export function VoiceInputButton({
   onTranscript,
   disabled = false,
+  prominent = false,
   lang = "en-MY",
   isSupportedCheck = () => isWebSpeechSupported(),
   recognitionFactory,
@@ -184,9 +186,12 @@ function MicIcon() {
         <button
           type="button"
           disabled={disabled || asrBusy}
+          title="Push-to-talk voice input (English / Bahasa Malaysia)"
           aria-label={listening ? "Stop voice input" : "Start voice input"}
           onClick={handleWebSpeechToggle}
-          className={`sm-press inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)] disabled:opacity-50 ${
+          className={`sm-press inline-flex min-h-[44px] items-center gap-2 rounded-xl border font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)] disabled:opacity-50 ${
+            prominent ? "px-4 py-2 text-sm shadow-xs" : "px-3.5 py-2 text-xs"
+          } ${
             listening
               ? "border-[var(--sm-red-border)] bg-[var(--sm-red-bg)] text-[var(--sm-red-ink)]"
               : "border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] text-[var(--sm-accent-soft-ink)] hover:brightness-95"

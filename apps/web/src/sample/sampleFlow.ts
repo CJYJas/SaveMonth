@@ -53,7 +53,8 @@ export type SampleScenario =
   | "fix"
   | "constraints"
   | "fees"
-  | "drafter";
+  | "drafter"
+  | "behind";
 
 /**
  * Deterministic offline RoleRouting for Sample mode (no auth, no network, no model).
@@ -196,6 +197,15 @@ export function createSampleRouting(scenario: SampleScenario): RoleRouting {
       responses: [
         {
           text: "Dear Issuer, my 12-month schedule shows tight cash flow in 2027-01 and 2027-02 at RM200.00 net due to RM600.00 and RM700.00 monthly instalments. I kindly request a restructuring option.",
+        },
+      ],
+    });
+  } else if (scenario === "behind") {
+    provider = createMockProvider({
+      name: "sample-behind-drafter",
+      responses: [
+        {
+          text: "Dear Sample Issuer,\n\nI am writing regarding an overdue balance of RM 1,000.00 on account [Account number]. As a proposed catch-up request for your review and decision (not an agreed arrangement), I would like to request 6 monthly instalments starting 2026-12 (RM 166.66/month initially, while noting tight cash flow in 2027-01 and 2027-02).\n\nSincerely,\n[Your name]\nAccount: [Account number]",
         },
       ],
     });

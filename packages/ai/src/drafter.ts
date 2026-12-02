@@ -25,6 +25,8 @@ export interface DraftHardshipRequest {
   purchase?: Purchase;
   issuer?: string;
   context?: string;
+  extraAllowedSen?: readonly number[];
+  fallbackTemplate?: string;
   routing: RoleRouting;
   allowFallback?: boolean;
 }
@@ -86,6 +88,7 @@ export async function draftHardshipLetter(
     req.setup.bufferSen,
     ...req.plans.map((p) => p.monthlyAmountSen),
     ...(req.purchase ? [req.purchase.amountSen] : []),
+    ...(req.extraAllowedSen ?? []),
   ];
 
   const scheduleSummary = {
@@ -242,7 +245,9 @@ export async function draftHardshipLetter(
     }
 
     return {
-      draftText: buildHardshipTemplate(schedule, req.plans, req.issuer),
+      draftText:
+        req.fallbackTemplate ??
+        buildHardshipTemplate(schedule, req.plans, req.issuer),
       usedFallbackTemplate: true,
       rejectedAttempts: 2,
       groundingMismatches: lastMismatches,
@@ -251,7 +256,9 @@ export async function draftHardshipLetter(
   }
 
   return {
-    draftText: buildHardshipTemplate(schedule, req.plans, req.issuer),
+    draftText:
+      req.fallbackTemplate ??
+      buildHardshipTemplate(schedule, req.plans, req.issuer),
     usedFallbackTemplate: true,
     rejectedAttempts: 1,
     groundingMismatches: ["Empty draft output"],

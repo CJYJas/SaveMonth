@@ -223,4 +223,24 @@ describe("SLICE-05 proxy protection", () => {
     });
     expect(upstreamCalled).toBe(false);
   });
+
+  it("SLICE-05: deployed handleLlm path ignores DEV_BYPASS_AUTH / VITE_DEV_BYPASS_AUTH and rejects dev-bypass tokens with 401", async () => {
+    const prevDev = process.env.DEV_BYPASS_AUTH;
+    const prevVite = process.env.VITE_DEV_BYPASS_AUTH;
+    process.env.DEV_BYPASS_AUTH = "true";
+    process.env.VITE_DEV_BYPASS_AUTH = "true";
+    try {
+      const res = await handleLlm({
+        method: "POST",
+        headers: { authorization: "Bearer dev-bypass" },
+        body: { role: "agent" },
+      });
+      expect(res).toEqual({ status: 401, body: { error: "unauthorized" } });
+    } finally {
+      if (prevDev === undefined) delete process.env.DEV_BYPASS_AUTH;
+      else process.env.DEV_BYPASS_AUTH = prevDev;
+      if (prevVite === undefined) delete process.env.VITE_DEV_BYPASS_AUTH;
+      else process.env.VITE_DEV_BYPASS_AUTH = prevVite;
+    }
+  });
 });

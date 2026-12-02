@@ -50,6 +50,12 @@ export {
 } from "./solver";
 
 export {
+  solveBehindProposals,
+  type BehindProposal,
+  type BehindSolveResult,
+} from "./modeB";
+
+export {
   mulberry32,
   runMonteCarlo,
   type MonteCarloMonth,
