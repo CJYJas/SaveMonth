@@ -9,6 +9,7 @@ import {
 import {
   answerIntentQuestion,
   type CompletionProvenance,
+  type FixRedMonthResult,
   intentToPlanDraft,
   intentToPurchase,
   type MessagePart,
@@ -16,16 +17,21 @@ import {
   type ParsedIntent,
   parseIntent,
   type RoleRouting,
+  runFixRedMonthAgent,
+  type VerifiedFix,
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
 import { formatSenInput, formatSenToRM } from "../../format";
 import { parseSetupForm, type SetupFormFields } from "../../manualForm";
-import { createSampleIntentRouting } from "../../sample/sampleFlow";
+import {
+  createSampleIntentRouting,
+  createSampleRouting,
+} from "../../sample/sampleFlow";
 import { ConfirmPlanCard } from "../ConfirmPlanCard";
 import { nextPlanId } from "../PlanForm";
-import { ProvenanceChain } from "../ProvenanceBadge";
+import { VerdictResultPanel } from "../VerdictResultPanel";
 import { VoiceInputButton } from "../VoiceInputButton";
-import { Button, Card, Mascot, Notice, StatusBadge } from "../ui";
+import { Button, Card, Mascot, Notice } from "../ui";
 
 export interface HomeViewProps {
   setup: Setup | null;
@@ -139,6 +145,11 @@ export function HomeView({
   const [confirmedSavedNotice, setConfirmedSavedNotice] = useState<string | null>(
     null,
   );
+  const [homeFixResult, setHomeFixResult] = useState<FixRedMonthResult | null>(
+    null,
+  );
+  const [homeFixPreview, setHomeFixPreview] = useState<VerifiedFix | null>(null);
+  const [homeFixBusy, setHomeFixBusy] = useState(false);
 
   function openBudgetEditor() {
     setBudgetFields(setupToFormFields(setup));
@@ -224,11 +235,39 @@ export function HomeView({
       });
       setStage("checking");
       setIntent(parsed);
+      setHomeFixResult(null);
+      setHomeFixPreview(null);
       setCustomChipAnswer("");
     } catch {
       setInputError("Could not parse that input. Try editing fields below.");
     } finally {
       setStage("idle");
+    }
+  }
+
+  async function handleFixIt() {
+    if (!setup) return;
+    const activeRouting = mode === "sample" ? createSampleRouting("fix") : routing;
+    if (!activeRouting) {
+      setInputError("Switch to Sample mode or sign in for Live mode to run Fix it.");
+      return;
+    }
+    setHomeFixBusy(true);
+    setInputError(null);
+    try {
+      const fixPurchase = intent ? intentToPurchase(intent) : null;
+      const res = await runFixRedMonthAgent({
+        setup,
+        plans,
+        ...(fixPurchase ? { purchase: fixPurchase } : {}),
+        routing: activeRouting,
+      });
+      setHomeFixResult(res);
+      setHomeFixPreview(null);
+    } catch {
+      setInputError("Could not check fixes right now. Your schedule is unchanged.");
+    } finally {
+      setHomeFixBusy(false);
     }
   }
 
@@ -252,10 +291,12 @@ export function HomeView({
 
   const previewPurchase = intent ? intentToPurchase(intent) : null;
   const activeSetup = setup;
+  const baselineSchedule = activeSetup ? buildSchedule(activeSetup, plans) : null;
   const livePreviewSchedule =
-    activeSetup && previewPurchase
+    homeFixPreview?.schedule ??
+    (activeSetup && previewPurchase
       ? buildSchedule(activeSetup, plans, previewPurchase)
-      : schedule;
+      : schedule);
 
   const activeQuestion =
     intent && activeSetup
@@ -272,16 +313,6 @@ export function HomeView({
             plans,
           )
         : null;
-
-  const greenCount = livePreviewSchedule
-    ? livePreviewSchedule.months.filter((m) => m.status === "green").length
-    : 0;
-  const amberCount = livePreviewSchedule
-    ? livePreviewSchedule.months.filter((m) => m.status === "amber").length
-    : 0;
-  const redCount = livePreviewSchedule
-    ? livePreviewSchedule.months.filter((m) => m.status === "red").length
-    : 0;
 
   return (
     <div className="space-y-5">
@@ -565,123 +596,48 @@ export function HomeView({
 
       {/* Main split: Mobile stacks Verdict & Strip first (order-1), Desktop sits side-by-side */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-        {/* Live 12-Month Verdict & Strip */}
+        {/* Live 12-Month Verdict & Changed-Ranges Diff */}
         <div className="order-1 space-y-4 lg:order-2 lg:col-span-7">
-          <Card radius="xl" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {baselineSchedule && livePreviewSchedule ? (
+            <VerdictResultPanel
+              baselineSchedule={baselineSchedule}
+              simulatedSchedule={livePreviewSchedule}
+              {...(homeFixPreview?.purchase ?? previewPurchase
+                ? { purchase: (homeFixPreview?.purchase ?? previewPurchase)! }
+                : {})}
+              isPreview
+              asrProvenance={asrProvenance}
+              parserProvenance={intent?.provenance}
+              fixResult={homeFixResult}
+              fixBusy={homeFixBusy}
+              onFixIt={() => void handleFixIt()}
+              onPreviewFix={(fix) => setHomeFixPreview(fix)}
+              {...(intent || homeFixResult || homeFixPreview
+                ? {
+                    onClear: () => {
+                      setIntent(null);
+                      setHomeFixResult(null);
+                      setHomeFixPreview(null);
+                    },
+                  }
+                : {})}
+              probabilities={probabilities}
+              extraNotes={[
+                ...(intent?.assumptions.length
+                  ? [`Assumptions flagged: ${intent.assumptions.join("; ")}`]
+                  : []),
+              ]}
+            />
+          ) : (
+            <Card radius="xl" className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
                   Preview, nothing saved
                 </span>
-                <ProvenanceChain
-                  mode={mode}
-                  asrProvenance={asrProvenance}
-                  parserProvenance={intent?.provenance}
-                  engineChecked={Boolean(livePreviewSchedule)}
-                />
               </div>
-              {livePreviewSchedule && (
-                <StatusBadge
-                  status={
-                    redCount > 0 ? "red" : amberCount > 0 ? "amber" : "green"
-                  }
-                  compact
-                />
-              )}
-            </div>
-
-            <p className="text-base font-bold leading-snug text-[var(--sm-ink)] sm:text-lg">
-              {buildBaselineVerdict(livePreviewSchedule, Boolean(previewPurchase))}
-            </p>
-
-            {livePreviewSchedule ? (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--sm-ink-muted)]">
-                  <span className="sm-num">
-                    Engine status: {greenCount} safe · {amberCount} tight ·{" "}
-                    {redCount} shortfall
-                  </span>
-                  <span className="sm-num font-semibold text-[var(--sm-ink)]">
-                    Total commitments: {formatSenToRM(livePreviewSchedule.totalCostSen)}
-                  </span>
-                </div>
-
-                {/* Compact 12-month strip */}
-                <div
-                  className="grid grid-cols-4 gap-1.5 sm:grid-cols-6"
-                  aria-label="Live 12-month impact strip"
-                >
-                  {livePreviewSchedule.months.map((m) => (
-                    <div
-                      key={m.month}
-                      className={`rounded-lg border px-2 py-1.5 text-center ${
-                        m.status === "red"
-                          ? "border-[var(--sm-red-border)] bg-[var(--sm-red-bg)] text-[var(--sm-red-ink)]"
-                          : m.status === "amber"
-                            ? "border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] text-[var(--sm-amber-ink)]"
-                            : "border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] text-[var(--sm-green-ink)]"
-                      }`}
-                    >
-                      <span className="sm-num block text-[10px] font-bold">
-                        {m.month.slice(2)}
-                      </span>
-                      <span className="sm-num block truncate text-[11px] font-semibold">
-                        {formatSenToRM(m.netSen)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
-                  <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
-                    See month by month
-                  </summary>
-                  <ul className="mt-2.5 divide-y divide-[var(--sm-border)]">
-                    {livePreviewSchedule.months.map((m) => (
-                      <li
-                        key={m.month}
-                        className="flex flex-wrap items-center justify-between gap-2 py-1.5"
-                      >
-                        <span className="sm-num font-bold text-[var(--sm-ink)]">
-                          {m.month}
-                        </span>
-                        <span className="sm-num text-[var(--sm-ink-muted)]">
-                          Outflow {formatSenToRM(m.outflowSen)}
-                          {probabilities?.[m.month] !== undefined
-                            ? ` · P(green) ${Math.round((probabilities[m.month] ?? 0) * 100)}%`
-                            : ""}
-                        </span>
-                        <span className="sm-num font-bold text-[var(--sm-ink)]">
-                          {formatSenToRM(m.netSen)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-
-                <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
-                  <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
-                    How this was checked
-                  </summary>
-                  <div className="mt-2 space-y-1.5 text-[var(--sm-ink-muted)]">
-                    <p>
-                      All RM amounts, monthly schedules, and safety statuses are calculated
-                      deterministically in integer sen by the SafeMonth engine.
-                    </p>
-                    {intent && intent.assumptions.length > 0 && (
-                      <p>Assumptions flagged: {intent.assumptions.join("; ")}</p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={onNavigateOverview}
-                      className="font-semibold text-[var(--accent-primary)] hover:underline"
-                    >
-                      Open full Overview
-                    </button>
-                  </div>
-                </details>
-              </>
-            ) : (
+              <p className="text-base font-bold text-[var(--sm-ink)]">
+                {buildBaselineVerdict(null, false)}
+              </p>
               <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] px-4 py-3 text-xs text-[var(--sm-ink-muted)]">
                 <span>Save your inline budget above to calculate all 12 months.</span>
                 <Button
@@ -693,8 +649,33 @@ export function HomeView({
                   Set Budget
                 </Button>
               </div>
-            )}
-          </Card>
+              <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
+                <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
+                  See month by month
+                </summary>
+                <p className="mt-2 text-[var(--sm-ink-muted)]">
+                  Waiting for your monthly setup above.
+                </p>
+              </details>
+              <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
+                <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
+                  How this was checked
+                </summary>
+                <p className="mt-2 text-[var(--sm-ink-muted)]">
+                  All figures come deterministically from `@safemonth/core`.
+                </p>
+              </details>
+            </Card>
+          )}
+          <div className="flex justify-end px-1">
+            <button
+              type="button"
+              onClick={onNavigateOverview}
+              className="text-xs font-semibold text-[var(--accent-primary)] hover:underline"
+            >
+              Open full Overview
+            </button>
+          </div>
         </div>
 
         {/* Live Draft Card + Tappable Chips */}

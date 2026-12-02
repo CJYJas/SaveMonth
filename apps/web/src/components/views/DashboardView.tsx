@@ -211,7 +211,6 @@ export function DashboardView({
         probabilities={probabilities}
         simulating={simulating}
         recoveredMonths={recoveredMonths}
-        onFixItMonth={onFixItMonth}
       />
     </div>
   );

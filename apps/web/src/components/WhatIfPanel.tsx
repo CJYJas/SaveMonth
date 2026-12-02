@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Plan, Schedule, Setup, YearMonth } from "@safemonth/core";
+import { buildSchedule, type Plan, type Schedule, type Setup, type YearMonth } from "@safemonth/core";
 import {
   type CompletionProvenance,
   type FixRedMonthResult,
@@ -15,7 +15,7 @@ import {
   SAMPLE_DEMO_PURCHASE_QUESTION,
 } from "../sample/sampleFlow";
 import { FixTraceView } from "./FixTraceView";
-import { ProvenanceBadge } from "./ProvenanceBadge";
+import { VerdictResultPanel } from "./VerdictResultPanel";
 import { Button, Card, Mascot, Notice } from "./ui";
 import { VoiceInputButton } from "./VoiceInputButton";
 
@@ -229,27 +229,28 @@ export function WhatIfPanel({
       {errorBanner && <Notice tone="error">{errorBanner}</Notice>}
 
       {activeResult && (
-        <Card tone="soft" padding="sm" className="sm-fade-up space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center rounded-full border border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--sm-green-ink)]">
-                {activeResult.usedFallbackTemplate
-                  ? "Verified engine template (ungrounded model output rejected)"
-                  : "Verified against core"}
-              </span>
-              <ProvenanceBadge provenance={activeResult.provenance} />
-            </div>
-            <Button type="button" variant="ghost" compact onClick={onClearResult}>
-              Clear What-If
-            </Button>
-          </div>
-          <p className="text-sm leading-relaxed text-[var(--sm-ink)]">
-            {activeResult.explanation}
-          </p>
-        </Card>
+        <VerdictResultPanel
+          baselineSchedule={
+            setup ? buildSchedule(setup, plans) : activeResult.schedule
+          }
+          simulatedSchedule={activeResult.schedule}
+          {...(activeResult.simulatedPurchase
+            ? { purchase: activeResult.simulatedPurchase }
+            : {})}
+          advisorExplanation={activeResult.explanation}
+          usedFallbackTemplate={activeResult.usedFallbackTemplate}
+          advisorProvenance={activeResult.provenance}
+          toolCallCount={activeResult.toolCallCount}
+          fixResult={fixResult}
+          fixBusy={fixBusy}
+          {...(hasRedMonth ? { onFixIt: handleFixIt } : {})}
+          {...(onApplyFix ? { onPreviewFix: onApplyFix } : {})}
+          onClear={onClearResult}
+          headerBadge="What-If Preview, nothing saved"
+        />
       )}
 
-      {hasRedMonth && (
+      {!activeResult && hasRedMonth && (
         <Card tone="danger" padding="sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs font-semibold text-[var(--sm-red-ink)]">
@@ -270,7 +271,7 @@ export function WhatIfPanel({
         </Card>
       )}
 
-      {fixResult && onApplyFix && (
+      {!activeResult && fixResult && onApplyFix && (
         <FixTraceView result={fixResult} onPreviewFix={onApplyFix} />
       )}
     </Card>
