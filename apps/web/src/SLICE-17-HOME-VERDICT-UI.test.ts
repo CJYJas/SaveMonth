@@ -1,26 +1,19 @@
+import fs from "node:fs";
+import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { buildSchedule, type Schedule, type YearMonth } from "@safemonth/core";
+import { buildSchedule, type YearMonth } from "@safemonth/core";
 import samplePlans from "../../../data/sample-plans.json";
+import { ProvenanceChain } from "./components/ProvenanceBadge";
 import { NAV_ITEMS, tabFromPathname } from "./components/layout/AppShell";
 import { DashboardView } from "./components/views/DashboardView";
+import { HomeView } from "./components/views/HomeView";
 import { PlansView } from "./components/views/PlansView";
+import { computeScheduleDiff } from "./scheduleDiff";
 
-describe("SLICE-17 Step 2 UI spec failing contracts", () => {
-  it("DIFF-01: schedule diff helper groups consecutive changed months into ranges", async () => {
-    const diffMod = (await import("./scheduleDiff" as string)) as {
-      computeScheduleDiff: (baseline: Schedule, simulated: Schedule) => {
-        headline: string;
-        ranges: Array<{
-          startMonth: string;
-          endMonth: string;
-          deltaNetSen: number;
-          afterStatus: string;
-        }>;
-      };
-    };
-
+describe("SLICE-17 Add & check, verdict-first diff, Overview cleanup, and polish", () => {
+  it("DIFF-01: schedule diff helper groups consecutive changed months into ranges", () => {
     const baseline = buildSchedule(samplePlans.setup, samplePlans.plans);
     const simulated = buildSchedule(samplePlans.setup, samplePlans.plans, {
       name: "Laptop",
@@ -31,20 +24,17 @@ describe("SLICE-17 Step 2 UI spec failing contracts", () => {
       totalInterestSen: 0,
     });
 
-    const diff = diffMod.computeScheduleDiff(baseline, simulated);
+    const diff = computeScheduleDiff(baseline, simulated);
     expect(diff.ranges.length).toBeGreaterThanOrEqual(1);
     expect(diff.ranges[0]?.startMonth).toBe("2027-01");
     expect(diff.ranges[0]?.endMonth).toBe("2027-03");
     expect(diff.headline.length).toBeGreaterThan(10);
   });
 
-  it("HOME-01: Home (Add and check) is default /app view with inline budget strip, Preview badge, collapsed trace, and Missed a payment entry", async () => {
-    const homeMod = (await import("./components/views/HomeView" as string)) as {
-      HomeView: React.ComponentType<Record<string, unknown>>;
-    };
+  it("HOME-01: Home (Add and check) is default /app view with inline budget strip, Preview badge, collapsed trace, and Missed a payment entry", () => {
     const baseline = buildSchedule(samplePlans.setup, samplePlans.plans);
     const html = renderToStaticMarkup(
-      createElement(homeMod.HomeView, {
+      createElement(HomeView, {
         setup: samplePlans.setup,
         plans: samplePlans.plans,
         schedule: baseline,
@@ -123,5 +113,79 @@ describe("SLICE-17 Step 2 UI spec failing contracts", () => {
       }),
     );
     expect(plansHtml).toMatch(/Check this plan(?:&#x27;|')s fees/);
+  });
+
+  it("POLISH-01: empty budget state renders guidance, ProvenanceChain honors server-only metadata, and reduced motion rules exist", () => {
+    const emptyHomeHtml = renderToStaticMarkup(
+      createElement(HomeView, {
+        setup: null,
+        plans: [],
+        schedule: null,
+        mode: "sample",
+        routing: null,
+        onApplySetup: () => {},
+        onPlanSaved: () => {},
+        onOpenBehind: () => {},
+        onNavigateOverview: () => {},
+      }),
+    );
+    expect(emptyHomeHtml).toContain("Not set");
+    expect(emptyHomeHtml).toContain("Set Budget");
+    expect(emptyHomeHtml).toContain("See month by month");
+
+    const liveChainHtml = renderToStaticMarkup(
+      createElement(ProvenanceChain, {
+        mode: "live",
+        asrProvenance: {
+          role: "transcribe",
+          provider: "ilmu",
+          model: "ilmu-asr-v4.2",
+          escalated: false,
+          fellBack: false,
+          inputTokens: 0,
+          outputTokens: 0,
+        },
+        parserProvenance: {
+          role: "reader",
+          provider: "ilmu",
+          model: "ilmu-vision-v1.3",
+          escalated: false,
+          fellBack: false,
+          inputTokens: 10,
+          outputTokens: 10,
+        },
+        advisorProvenance: {
+          role: "agent",
+          provider: "ilmu",
+          model: "ilmu-glm-5.3-flash",
+          escalated: false,
+          fellBack: false,
+          inputTokens: 10,
+          outputTokens: 10,
+        },
+        engineChecked: true,
+      }),
+    );
+    expect(liveChainHtml).toContain("Heard by ASR");
+    expect(liveChainHtml).toContain("Read by Vision");
+    expect(liveChainHtml).toContain("Reasoned by GLM");
+    expect(liveChainHtml).toContain("Checked by the engine");
+
+    const sampleChainHtml = renderToStaticMarkup(
+      createElement(ProvenanceChain, {
+        mode: "sample",
+        engineChecked: true,
+      }),
+    );
+    expect(sampleChainHtml).toContain("Sample mode (mock)");
+    expect(sampleChainHtml).not.toContain("Heard by ASR");
+    expect(sampleChainHtml).not.toContain("Read by Vision");
+
+    const css = fs.readFileSync(
+      path.resolve(import.meta.dirname, "index.css"),
+      "utf8",
+    );
+    expect(css).toContain("prefers-reduced-motion: reduce");
+    expect(css).toContain(".sm-skeleton");
   });
 });

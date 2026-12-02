@@ -272,7 +272,9 @@ body {
 
   .sm-press:active:not(:disabled),
   .sm-fade-up,
-  .sm-celebrate {
+  .sm-celebrate,
+  .sm-skeleton {
+    animation: none !important;
     transform: none !important;
   }
 }

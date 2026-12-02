@@ -217,13 +217,13 @@ export function VerdictResultPanel({
             </Notice>
           ) : (
             <div
-              className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 md:grid md:grid-cols-3 md:overflow-visible md:pb-0"
+              className="flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto pb-2 md:grid md:grid-cols-3 md:overflow-visible md:pb-0"
               aria-label="Fix options"
             >
               {fixResult.verifiedFixes.map((fix) => (
                 <article
                   key={fix.id}
-                  className="flex min-w-[240px] shrink-0 snap-start flex-col justify-between gap-3 rounded-2xl border border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] p-3.5 md:min-w-0"
+                  className="flex min-w-[240px] max-w-[82vw] shrink-0 snap-start flex-col justify-between gap-3 rounded-2xl border border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] p-3.5 md:min-w-0 md:max-w-none"
                 >
                   <div className="space-y-1.5">
                     <span className="inline-block rounded-full border border-[var(--sm-green-border)] bg-[var(--sm-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sm-green-ink)]">
@@ -256,7 +256,7 @@ export function VerdictResultPanel({
 
       {/* Collapsible Full 12-Month Grid */}
       <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3.5 py-2.5 text-xs">
-        <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
+        <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)]">
           See month by month ({simulatedSchedule.months.length} months)
         </summary>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -293,7 +293,7 @@ export function VerdictResultPanel({
 
       {/* 4. Collapsed Reasoning Trace */}
       <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3.5 py-2.5 text-xs">
-        <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
+        <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)]">
           How this was checked
         </summary>
         <div className="mt-2.5 space-y-2 text-[var(--sm-ink-muted)]">

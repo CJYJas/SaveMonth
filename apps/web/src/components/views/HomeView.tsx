@@ -31,7 +31,7 @@ import { ConfirmPlanCard } from "../ConfirmPlanCard";
 import { HardshipLetterCard } from "../FeesAndDrafterPanel";
 import { nextPlanId } from "../PlanForm";
 import { VerdictResultPanel } from "../VerdictResultPanel";
-import { VoiceInputButton } from "../VoiceInputButton";
+import { VoiceInputButton, type VoiceInputStage } from "../VoiceInputButton";
 import { Button, Card, Mascot, Notice } from "../ui";
 
 export interface HomeViewProps {
@@ -135,6 +135,7 @@ export function HomeView({
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [stage, setStage] = useState<HomeStage>("idle");
+  const [asrStage, setAsrStage] = useState<VoiceInputStage>("idle");
   const [inputError, setInputError] = useState<string | null>(null);
 
   // Parsed intent & provenance tracking
@@ -332,7 +333,7 @@ export function HomeView({
         <button
           type="button"
           onClick={onOpenBehind}
-          className="text-xs font-semibold text-[var(--accent-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          className="min-h-[36px] rounded-lg px-2 py-1 text-xs font-semibold text-[var(--accent-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         >
           Missed a payment?
         </button>
@@ -512,11 +513,12 @@ export function HomeView({
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="Speak, type (e.g. 4000 ringgit laptop for 1 year), or drop screenshot..."
-              className="sm-input min-w-0 flex-1 basis-56 text-sm"
+              className="sm-input w-full min-w-0 sm:w-auto sm:flex-1 sm:basis-56"
             />
             <VoiceInputButton
               prominent
               disabled={stage !== "idle"}
+              onStateChange={setAsrStage}
               onTranscript={(transcript, prov) => {
                 setInputText(transcript);
                 if (prov) setAsrProvenance(prov);
@@ -526,7 +528,7 @@ export function HomeView({
             />
             <label
               htmlFor="home-screenshot-input"
-              className="inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-3 py-2 text-xs font-semibold text-[var(--sm-ink)] hover:bg-[var(--sm-surface-soft)] focus-within:ring-2 focus-within:ring-[var(--accent-primary)]"
+              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-3 py-2 text-xs font-semibold text-[var(--sm-ink)] hover:bg-[var(--sm-surface-soft)] focus-within:outline-none focus-within:ring-2 focus-within:ring-[var(--accent-primary)]"
             >
               Screenshot
               <input
@@ -543,8 +545,8 @@ export function HomeView({
           </div>
 
           {imageUrl && (
-            <div className="flex items-center justify-between rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-1.5 text-xs">
-              <span className="font-medium text-[var(--sm-ink)]">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-1.5 text-xs">
+              <span className="min-w-0 truncate font-medium text-[var(--sm-ink)]">
                 Screenshot ready for Vision extraction
               </span>
               <Button
@@ -570,7 +572,7 @@ export function HomeView({
                   setInputText(samplePrompt);
                   void runParse(samplePrompt);
                 }}
-                className="rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--sm-ink-muted)] hover:border-[var(--sm-border-strong)] hover:text-[var(--sm-ink)]"
+                className="max-w-full whitespace-normal rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-2.5 py-1.5 text-left text-[11px] font-medium text-[var(--sm-ink-muted)] hover:border-[var(--sm-border-strong)] hover:text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
               >
                 {samplePrompt}
               </button>
@@ -578,15 +580,23 @@ export function HomeView({
           </div>
         </form>
 
-        {stage !== "idle" && (
-          <div className="flex items-center gap-3 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs font-semibold text-[var(--sm-ink)]">
+        {(asrStage !== "idle" || stage !== "idle") && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs font-semibold text-[var(--sm-ink)]"
+          >
             <Mascot mood="thinking" size={28} />
             <span>
-              {stage === "reading"
-                ? imageUrl
-                  ? "Reading screenshot (Vision)..."
-                  : "Understanding your request (GLM)..."
-                : "Checking cash-flow math (Engine)..."}
+              {asrStage === "listening"
+                ? "Stage 1/3: Listening to your voice (ASR)..."
+                : asrStage === "transcribing"
+                  ? "Stage 1/3: Transcribing audio (ILMU ASR)..."
+                  : stage === "reading"
+                    ? imageUrl
+                      ? "Stage 2/3: Reading screenshot (ILMU Vision)..."
+                      : "Stage 2/3: Parsing intent & figures (GLM)..."
+                    : "Stage 3/3: Checking 12-month math (Core Engine)..."}
             </span>
           </div>
         )}
@@ -657,7 +667,7 @@ export function HomeView({
                 </Button>
               </div>
               <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
-                <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
+                <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
                   See month by month
                 </summary>
                 <p className="mt-2 text-[var(--sm-ink-muted)]">
@@ -665,7 +675,7 @@ export function HomeView({
                 </p>
               </details>
               <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
-                <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
+                <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
                   How this was checked
                 </summary>
                 <p className="mt-2 text-[var(--sm-ink-muted)]">
@@ -678,7 +688,7 @@ export function HomeView({
             <button
               type="button"
               onClick={onNavigateOverview}
-              className="text-xs font-semibold text-[var(--accent-primary)] hover:underline"
+              className="min-h-[36px] rounded-lg px-2 py-1 text-xs font-semibold text-[var(--accent-primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
               Open full Overview
             </button>

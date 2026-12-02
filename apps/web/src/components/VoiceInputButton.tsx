@@ -7,8 +7,11 @@ import {
 } from "../voice/speechRecognition";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 
+export type VoiceInputStage = "idle" | "listening" | "transcribing";
+
 interface VoiceInputButtonProps {
   onTranscript: (text: string, provenance?: CompletionProvenance) => void;
+  onStateChange?: (state: VoiceInputStage) => void;
   disabled?: boolean;
   prominent?: boolean;
   lang?: string;
@@ -70,6 +73,7 @@ async function recordAudioClip(
  */
 export function VoiceInputButton({
   onTranscript,
+  onStateChange,
   disabled = false,
   prominent = false,
   lang = "en-MY",
@@ -112,7 +116,11 @@ export function VoiceInputButton({
         onTranscript(text);
       },
       onError: (msg) => setVoiceError(msg),
-      onStateChange: (state) => setListening(state === "listening"),
+      onStateChange: (state) => {
+        const isListening = state === "listening";
+        setListening(isListening);
+        onStateChange?.(isListening ? "listening" : "idle");
+      },
     });
     sessionRef.current = session;
     session.start();
@@ -126,12 +134,16 @@ export function VoiceInputButton({
       recorderRef.current = null;
       setRecordingAsr(false);
       setAsrBusy(true);
+      onStateChange?.("transcribing");
       return;
     }
 
     setRecordingAsr(true);
+    onStateChange?.("listening");
     void recordAudioClip(
       async (blob) => {
+        setAsrBusy(true);
+        onStateChange?.("transcribing");
         try {
           const out = await onTranscribeAudio(blob);
           if (out.provenance) setAsrProvenance(out.provenance);
@@ -148,6 +160,7 @@ export function VoiceInputButton({
       () => {
         setRecordingAsr(false);
         setAsrBusy(false);
+        onStateChange?.("idle");
       },
       recorderRef,
     );
