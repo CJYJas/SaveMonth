@@ -1,10 +1,12 @@
-import type { Schedule, YearMonth } from "@safemonth/core";
+import type { Schedule, Setup, YearMonth } from "@safemonth/core";
 import type { AppMode } from "../../auth/AuthControls";
 import { formatSenToRM } from "../../format";
+import { useT } from "../../i18n";
 import { ScheduleView } from "../ScheduleView";
 import { Button, Card, Mascot, Notice, StatusBadge } from "../ui";
 
 interface DashboardViewProps {
+  setup?: Setup | null | undefined;
   schedule: Schedule | null;
   probabilities: Readonly<Record<YearMonth, number>> | null;
   simulating: boolean;
@@ -20,6 +22,7 @@ interface DashboardViewProps {
 
 /** Overview tab: top KPI summary row + 12-month responsive cash-flow grid. */
 export function DashboardView({
+  setup = null,
   schedule,
   probabilities,
   simulating,
@@ -32,39 +35,43 @@ export function DashboardView({
   onOpenPlans,
   onLoadSampleFixture,
 }: DashboardViewProps) {
+  const t = useT();
+
   if (!schedule) {
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Card padding="sm" className="space-y-1">
             <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-              Safe Months
+              {t("dashboard.safeMonths")}
             </span>
             <p className="sm-num text-2xl font-extrabold text-[var(--sm-ink)]">
-              — / 12
+              {t("dashboard.emptyRatio")}
             </p>
             <p className="text-xs text-[var(--sm-ink-subtle)]">
-              Waiting for monthly setup
+              {t("dashboard.waitingSetup")}
             </p>
           </Card>
           <Card padding="sm" className="space-y-1">
             <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-              Total Commitments
+              {t("dashboard.totalCommitments")}
             </span>
             <p className="sm-num text-2xl font-extrabold text-[var(--sm-ink)]">
-              RM 0.00
+              {formatSenToRM(0)}
             </p>
             <p className="text-xs text-[var(--sm-ink-subtle)]">
-              No active outlook calculated
+              {t("dashboard.noActiveOutlook")}
             </p>
           </Card>
           <Card padding="sm" className="space-y-1">
             <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-              Next Shortfall
+              {t("dashboard.nextShortfall")}
             </span>
-            <p className="text-xl font-bold text-[var(--sm-ink)]">Not set yet</p>
+            <p className="text-xl font-bold text-[var(--sm-ink)]">
+              {t("dashboard.notSetYet")}
+            </p>
             <p className="text-xs text-[var(--sm-ink-subtle)]">
-              Configure your monthly setup first
+              {t("dashboard.configureSetupFirst")}
             </p>
           </Card>
         </div>
@@ -73,11 +80,10 @@ export function DashboardView({
           <div className="mx-auto flex max-w-md flex-col items-center gap-3 py-4">
             <Mascot mood="happy" size={58} />
             <h2 className="text-lg font-bold text-[var(--sm-ink)]">
-              Jom check your 12-month cash flow
+              {t("dashboard.jomTitle")}
             </h2>
             <p className="text-sm text-[var(--sm-ink-muted)]">
-              Apply your monthly income and fixed costs in Settings — or load
-              Sample Fixture F to explore right away offline.
+              {t("dashboard.jomSubtitle")}
             </p>
             <div className="flex flex-wrap justify-center gap-2.5 pt-1">
               {mode === "sample" && (
@@ -86,7 +92,7 @@ export function DashboardView({
                   variant="primary"
                   onClick={onLoadSampleFixture}
                 >
-                  Load Full Fixture F
+                  {t("settings.loadFixtureF")}
                 </Button>
               )}
               <Button
@@ -94,10 +100,10 @@ export function DashboardView({
                 variant={mode === "sample" ? "secondary" : "primary"}
                 onClick={onOpenSettings}
               >
-                Open Budget Setup
+                {t("dashboard.openBudgetSetup")}
               </Button>
               <Button type="button" variant="soft" onClick={onOpenPlans}>
-                Add Plans
+                {t("dashboard.addPlansBtn")}
               </Button>
             </div>
           </div>
@@ -130,7 +136,7 @@ export function DashboardView({
         <Notice tone="privacy">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold">
-              Previewing simulated what-if / fix schedule over your baseline.
+              {t("dashboard.previewBanner")}
             </span>
             <Button
               type="button"
@@ -138,7 +144,7 @@ export function DashboardView({
               compact
               onClick={onResetPreview}
             >
-              Back to Baseline
+              {t("dashboard.backToBaseline")}
             </Button>
           </div>
         </Notice>
@@ -148,7 +154,7 @@ export function DashboardView({
         <Card padding="sm" className="flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-              Status · Safe Months
+              {t("dashboard.statusSafeMonths")}
             </span>
             <StatusBadge status={overallStatus} compact />
           </div>
@@ -156,37 +162,42 @@ export function DashboardView({
             {greenCount} / {schedule.months.length}
           </p>
           <p className="sm-num text-xs text-[var(--sm-ink-muted)]">
-            {amberCount} tight · {redMonths.length} shortfall
+            {t("dashboard.tightShortfallCounts", [
+              amberCount,
+              redMonths.length,
+            ])}
           </p>
         </Card>
 
         <Card padding="sm" className="flex flex-col justify-between gap-2">
           <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-            Simulation Confidence
+            {t("dashboard.simulationConfidence")}
           </span>
           <p className="sm-num text-2xl font-extrabold text-[var(--sm-ink)]">
             {simulating && lowestPGreen === null
-              ? "Running..."
+              ? t("dashboard.running")
               : lowestPGreen !== null
-                ? `${Math.round(lowestPGreen * 100)}% lowest`
-                : "Pending"}
+                ? t("dashboard.lowestPct", [Math.round(lowestPGreen * 100)])
+                : t("dashboard.pending")}
           </p>
           <p className="sm-num text-xs text-[var(--sm-ink-muted)]">
             {avgPGreen !== null
-              ? `${Math.round(avgPGreen * 100)}% avg P(green) under 10% expense volatility`
-              : "Monte Carlo probability (N=5,000)"}
+              ? t("dashboard.avgPGreenNote", [Math.round(avgPGreen * 100)])
+              : t("dashboard.monteCarloNote")}
           </p>
         </Card>
 
         <Card padding="sm" className="flex flex-col justify-between gap-2">
           <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-            Total Commitments
+            {t("dashboard.totalCommitments")}
           </span>
           <p className="sm-num text-2xl font-extrabold text-[var(--sm-ink)]">
             {formatSenToRM(schedule.totalCostSen)}
           </p>
           <p className="sm-num text-xs text-[var(--sm-ink-muted)]">
-            12-month outflow: {formatSenToRM(schedule.windowOutflowSen)}
+            {t("dashboard.windowOutflow", [
+              formatSenToRM(schedule.windowOutflowSen),
+            ])}
           </p>
         </Card>
 
@@ -197,7 +208,7 @@ export function DashboardView({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-              Next Shortfall
+              {t("dashboard.nextShortfall")}
             </span>
             <StatusBadge
               status={earliestRed ? "red" : "green"}
@@ -221,16 +232,16 @@ export function DashboardView({
                 className="w-full sm:w-auto"
                 onClick={() => onFixItMonth(earliestRed.month)}
               >
-                Fix it
+                {t("verdict.fixIt")}
               </Button>
             </>
           ) : (
             <>
               <p className="text-xl font-extrabold text-[var(--sm-green-ink)]">
-                None
+                {t("common.none")}
               </p>
               <p className="text-xs text-[var(--sm-green-ink)]">
-                All 12 months stay above zero
+                {t("dashboard.allAboveZero")}
               </p>
             </>
           )}
@@ -239,6 +250,7 @@ export function DashboardView({
 
       <ScheduleView
         schedule={schedule}
+        {...(setup ? { bufferSen: setup.bufferSen } : {})}
         probabilities={probabilities}
         simulating={simulating}
         recoveredMonths={recoveredMonths}

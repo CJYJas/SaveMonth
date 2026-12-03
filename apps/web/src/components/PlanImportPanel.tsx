@@ -13,6 +13,7 @@ import {
   type RoleRouting,
 } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
+import { createTranslator, type Translator, useT } from "../i18n";
 import {
   createSampleRouting,
   SAMPLE_PLAN_A_TEXT,
@@ -53,23 +54,29 @@ type ImportPhase =
   | { stage: "question"; question: ReaderQuestion; session: ReaderSession }
   | { stage: "confirm"; draft: PlanDraft; provenance?: CompletionProvenance };
 
-function formatFailureReason(reason: string): string {
+function formatFailureReasonKey(reason: string):
+  | "planImport.errNotAuth"
+  | "planImport.errQuota"
+  | "planImport.errNotConfigured"
+  | "planImport.errCapNotVerified"
+  | "planImport.errParseUnsafe"
+  | "planImport.errGeneric" {
   switch (reason) {
     case "not_authenticated":
-      return "Please sign in first to read plans with AI, or use the manual form below.";
+      return "planImport.errNotAuth";
     case "quota_exceeded":
-      return "Daily AI call quota reached. You can continue adding plans with the manual form below.";
+      return "planImport.errQuota";
     case "provider_not_configured":
-      return "Live AI provider is not configured on the server yet. Please use the manual form below.";
+      return "planImport.errNotConfigured";
     case "capability_not_verified":
-      return "Live AI model capability is not verified yet. Please use Sample mode or the manual form below.";
+      return "planImport.errCapNotVerified";
     case "parse_failed":
     case "too_many_missing_fields":
     case "arithmetic_failed_twice":
     case "too_many_questions":
-      return "We could not verify all fields from that input safely. Please enter the plan manually below.";
+      return "planImport.errParseUnsafe";
     default:
-      return "Could not extract the plan automatically. Please use the manual form below.";
+      return "planImport.errGeneric";
   }
 }
 
@@ -81,6 +88,7 @@ export type PlanImportOutcomeAction =
 
 export function resolveImportOutcome(
   result: ExtractPlanResult,
+  translate?: Translator,
 ): PlanImportOutcomeAction {
   if (result.status === "confirm") {
     return {
@@ -89,6 +97,9 @@ export function resolveImportOutcome(
       ...(result.provenance ? { provenance: result.provenance } : {}),
     };
   }
+  const prefillNotice = translate
+    ? translate("planImport.partialPrefillNotice")
+    : PARTIAL_PREFILL_INFO_LINE;
   if (result.status === "question") {
     if (
       result.question.candidates.length === 0 &&
@@ -97,7 +108,7 @@ export function resolveImportOutcome(
       return {
         kind: "prefill",
         draft: result.session.draft,
-        notice: PARTIAL_PREFILL_INFO_LINE,
+        notice: prefillNotice,
       };
     }
     return {
@@ -110,10 +121,12 @@ export function resolveImportOutcome(
     return {
       kind: "prefill",
       draft: result.partialDraft,
-      notice: PARTIAL_PREFILL_INFO_LINE,
+      notice: prefillNotice,
     };
   }
-  return { kind: "error", message: formatFailureReason(result.reason) };
+  const errKey = formatFailureReasonKey(result.reason);
+  const activeTranslate = translate ?? createTranslator("en");
+  return { kind: "error", message: activeTranslate(errKey) };
 }
 
 export function PlanImportPanel({
@@ -128,6 +141,7 @@ export function PlanImportPanel({
   onPrefillManualForm,
   onTranscribeAudio,
 }: PlanImportPanelProps) {
+  const t = useT();
   const [pastedText, setPastedText] = useState("");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [answerText, setAnswerText] = useState("");
@@ -191,20 +205,16 @@ export function PlanImportPanel({
         existingPlans.length === 0 ? "planA" : "planB",
       );
     } else if (!activeRouting) {
-      setErrorBanner(
-        "Live AI sign-in is unavailable right now. Switch to Sample mode or use the manual form below.",
-      );
+      setErrorBanner(t("planImport.errLiveUnavailable"));
       return;
     }
 
     if (!setup) {
-      setErrorBanner(
-        "Apply your Monthly Setup first so extraction impact checks can evaluate your 12-month schedule.",
-      );
+      setErrorBanner(t("planImport.errApplySetup"));
       return;
     }
     if (!activeText.trim() && !imageUrl) {
-      setErrorBanner("Upload a screenshot or paste plan text first.");
+      setErrorBanner(t("planImport.errUploadOrPaste"));
       return;
     }
 
@@ -225,10 +235,10 @@ export function PlanImportPanel({
         routing: activeRouting,
       });
 
-      applyOutcome(resolveImportOutcome(result));
+      applyOutcome(resolveImportOutcome(result, t));
     } catch (err) {
       const code = err instanceof Error ? err.message : "provider_failed";
-      const msg = formatFailureReason(code);
+      const msg = t(formatFailureReasonKey(code));
       setErrorBanner(msg);
       setPhase({ stage: "idle" });
       onOpenManualForm(msg);
@@ -237,17 +247,19 @@ export function PlanImportPanel({
 
   function handleAnswerSubmit(value: string) {
     if (phase.stage !== "question") return;
-    applyOutcome(resolveImportOutcome(answerReaderQuestion(phase.session, value)));
+    applyOutcome(resolveImportOutcome(answerReaderQuestion(phase.session, value), t));
   }
 
   return (
     <Card className="space-y-4">
       <div>
         <h2 className="text-lg font-bold text-[var(--sm-ink)]">
-          Import Plan from Screenshot or Text
+          {t("planImport.title")}
         </h2>
         <Notice tone="privacy" className="mt-2">
-          {fallbackEnabled ? FALLBACK_UPLOAD_PRIVACY_LINE : UPLOAD_PRIVACY_LINE}
+          {fallbackEnabled
+            ? t("planImport.fallbackPrivacyLine")
+            : t("sensitive.privacyLine")}
         </Notice>
       </div>
 
@@ -266,7 +278,7 @@ export function PlanImportPanel({
           }}
           onCancelToManual={() => {
             setPhase({ stage: "idle" });
-            onOpenManualForm("Switched to manual plan form.");
+            onOpenManualForm(t("plansView.switchedToManual"));
           }}
         />
       ) : (
@@ -277,7 +289,7 @@ export function PlanImportPanel({
                 htmlFor="import-screenshot"
                 className="block text-sm font-semibold text-[var(--sm-ink)]"
               >
-                Plan Screenshot (optional)
+                {t("planImport.screenshotLabel")}
               </label>
               <input
                 id="import-screenshot"
@@ -293,14 +305,14 @@ export function PlanImportPanel({
                 htmlFor="import-text"
                 className="block text-sm font-semibold text-[var(--sm-ink)]"
               >
-                Or Paste Plan Details (EN / BM)
+                {t("planImport.pasteLabel")}
               </label>
               <textarea
                 id="import-text"
                 rows={2}
                 value={pastedText}
                 onChange={(e) => setPastedText(e.target.value)}
-                placeholder="e.g. Atome Phone RM500 x 6 due 15 Dis 2026"
+                placeholder={t("planImport.pastePlaceholder")}
                 className="sm-input mt-1.5 w-full resize-y text-sm"
               />
             </div>
@@ -311,7 +323,7 @@ export function PlanImportPanel({
               <Mascot mood="thinking" size={40} />
               <div className="flex-1 space-y-1.5">
                 <p className="text-xs font-semibold text-[var(--sm-ink)]">
-                  Reading plan details carefully...
+                  {t("planImport.readingDetails")}
                 </p>
                 <div className="sm-skeleton h-2.5 w-48 rounded-full" />
               </div>
@@ -343,7 +355,7 @@ export function PlanImportPanel({
                   type="text"
                   value={answerText}
                   onChange={(e) => setAnswerText(e.target.value)}
-                  placeholder="Or type the correct value"
+                  placeholder={t("planImport.typeValuePlaceholder")}
                   className="sm-input min-w-0 flex-1 basis-48"
                 />
                 <Button
@@ -352,7 +364,7 @@ export function PlanImportPanel({
                   compact
                   onClick={() => handleAnswerSubmit(answerText)}
                 >
-                  Submit Answer
+                  {t("planImport.submitAnswer")}
                 </Button>
               </div>
             </Card>
@@ -369,7 +381,9 @@ export function PlanImportPanel({
               disabled={phase.stage === "reading"}
               onClick={() => void handleExtract()}
             >
-              {phase.stage === "reading" ? "Reading Plan..." : "Read Plan with AI"}
+              {phase.stage === "reading"
+                ? t("planImport.readingBtn")
+                : t("planImport.readWithAiBtn")}
             </Button>
             <VoiceInputButton
               disabled={phase.stage === "reading"}
@@ -395,8 +409,8 @@ export function PlanImportPanel({
                 }}
               >
                 {existingPlans.length === 0
-                  ? "Load Sample Plan A"
-                  : "Load Sample Plan B"}
+                  ? t("planImport.loadSampleA")
+                  : t("planImport.loadSampleB")}
               </Button>
             )}
           </div>

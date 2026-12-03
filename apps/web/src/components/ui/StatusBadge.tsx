@@ -1,29 +1,24 @@
 import type { MonthStatus } from "@safemonth/core";
+import { useT } from "../../i18n";
 
 interface StatusBadgeProps {
   status: MonthStatus;
   compact?: boolean;
 }
 
-const STATUS_META: Record<
-  MonthStatus,
-  {
-    label: string;
-    tokenClass: string;
-  }
-> = {
+const STATUS_STYLE: Record<MonthStatus, { key: string; tokenClass: string }> = {
   green: {
-    label: "Safe · green",
+    key: "statusBadge.green",
     tokenClass:
       "bg-[var(--sm-green-bg)] text-[var(--sm-green-ink)] border-[var(--sm-green-border)]",
   },
   amber: {
-    label: "Tight · amber",
+    key: "statusBadge.amber",
     tokenClass:
       "bg-[var(--sm-amber-bg)] text-[var(--sm-amber-ink)] border-[var(--sm-amber-border)]",
   },
   red: {
-    label: "Shortfall · red",
+    key: "statusBadge.red",
     tokenClass:
       "bg-[var(--sm-red-bg)] text-[var(--sm-red-ink)] border-[var(--sm-red-border)]",
   },
@@ -95,7 +90,8 @@ function StatusIcon({ status }: { status: MonthStatus }) {
 
 /** Accessible status pill combining color, icon, and text label. */
 export function StatusBadge({ status, compact = false }: StatusBadgeProps) {
-  const meta = STATUS_META[status];
+  const t = useT();
+  const meta = STATUS_STYLE[status];
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border font-semibold ${
@@ -103,7 +99,7 @@ export function StatusBadge({ status, compact = false }: StatusBadgeProps) {
       } ${meta.tokenClass}`}
     >
       <StatusIcon status={status} />
-      <span>{meta.label}</span>
+      <span>{t(meta.key)}</span>
     </span>
   );
 }

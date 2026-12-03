@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildSchedule,
   type Plan,
@@ -42,6 +42,7 @@ import { DashboardView } from "./components/views/DashboardView";
 import { HomeView } from "./components/views/HomeView";
 import { PlansView } from "./components/views/PlansView";
 import { SettingsView } from "./components/views/SettingsView";
+import { WishlistView } from "./components/views/WishlistView";
 import {
   SAMPLE_FIXTURE_PLANS,
   SAMPLE_FIXTURE_SETUP,
@@ -56,6 +57,24 @@ import {
   setThemePreference,
   type ThemeMode,
 } from "./theme";
+import {
+  type AppLanguage,
+  createTranslator,
+  I18nProvider,
+} from "./i18n";
+import { LANGUAGES_CONFIG } from "./i18n/config";
+
+const LANG_INTL_TAG: Record<string, string> = Object.fromEntries(
+  LANGUAGES_CONFIG.map((l) => [l.id, l.intlTag ?? ""]),
+);
+import {
+  applyDocumentLanguage,
+  languageForNavigator,
+  readStoredLanguageSync,
+  resolveInitialLanguage,
+  writeStoredLanguageSync,
+} from "./i18n/persist";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
 
 export function App() {
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
@@ -64,7 +83,48 @@ export function App() {
   const [mode, setMode] = useState<AppMode>(
     publishableKey || devBypassAuth ? "live" : "sample",
   );
-  const [tokenGetter, setTokenGetter] = useState<TokenGetter | null>(null);
+  const [language, setLanguage] = useState<AppLanguage>(() =>
+    typeof window !== "undefined"
+      ? resolveInitialLanguage(
+          readStoredLanguageSync(),
+          typeof navigator !== "undefined"
+            ? navigator.language
+            : undefined,
+        )
+      : "en",
+  );
+  const t = useMemo(() => createTranslator(language), [language]);
+
+  const handleLanguageChange = useCallback((next: AppLanguage) => {
+    setLanguage(next);
+    writeStoredLanguageSync(next);
+    applyDocumentLanguage(next);
+  }, []);
+
+  const [letterLanguage, setLetterLanguage] = useState<"en" | "ms">(() => {
+    const stored = readStoredLanguageSync();
+    return stored === "ms" ? "ms" : "en";
+  });
+  const handleLetterLanguageChange = useCallback((next: "en" | "ms") => {
+    setLetterLanguage(next);
+  }, []);
+
+  useEffect(() => {
+    applyDocumentLanguage(language);
+  }, [language]);
+  const tokenGetterRef = useRef<TokenGetter | null>(null);
+  const [hasLiveAuth, setHasLiveAuth] = useState(false);
+  const handleTokenGetterChange = useCallback((getter: TokenGetter | null) => {
+    tokenGetterRef.current = getter;
+    setHasLiveAuth(Boolean(getter));
+  }, []);
+  const stableGetToken = useCallback<TokenGetter>(
+    () =>
+      tokenGetterRef.current
+        ? tokenGetterRef.current()
+        : Promise.resolve(null),
+    [],
+  );
   const [proxyStatus, setProxyStatus] = useState<ProxyReachability>(
     publishableKey || devBypassAuth ? "checking" : "sample",
   );
@@ -158,21 +218,28 @@ export function App() {
 
   const routing = useMemo(
     () =>
-      tokenGetter
+      hasLiveAuth
         ? createBrowserRoleRouting({
-            getToken: tokenGetter,
+            getToken: stableGetToken,
             onFallbackEnabled: setFallbackEnabled,
           })
         : null,
-    [tokenGetter],
+    [hasLiveAuth, stableGetToken],
   );
 
   const transcribeAudio = useMemo(
     () =>
-      tokenGetter
-        ? createBrowserAudioTranscriber({ getToken: tokenGetter })
+      hasLiveAuth
+        ? createBrowserAudioTranscriber(
+            { getToken: stableGetToken },
+            {
+              // Pass an ASR language hint ONLY for a fixed language; never in "auto".
+              languageHint: () =>
+                language === "auto" ? null : LANG_INTL_TAG[language] ?? null,
+            },
+          )
         : undefined,
-    [tokenGetter],
+    [hasLiveAuth, stableGetToken, language],
   );
 
   useEffect(() => {
@@ -213,7 +280,7 @@ export function App() {
       setStorageStatus("ready");
       setStorageError(null);
     } catch {
-      setStorageError("Could not save changes to local browser storage.");
+      setStorageError(t("app.saveError"));
     }
   }
 
@@ -362,7 +429,7 @@ export function App() {
     displayedSchedule?.months.filter((m) => m.status === "red").length ?? 0;
 
   const navBadges: Partial<Record<AppTab, string>> = {
-    ...(redCount > 0 ? { overview: `${redCount} red` } : {}),
+    ...(redCount > 0 ? { overview: t("nav.redBadge", [redCount]) } : {}),
     ...(plans.length > 0 ? { plans: String(plans.length) } : {}),
   };
 
@@ -370,10 +437,10 @@ export function App() {
     mode === "sample" ? (
       <Card tone="accent" padding="sm" className="space-y-2.5">
         <p className="text-xs font-bold text-[var(--sm-accent-soft-ink)]">
-          Quick Demo Safety Net
+          {t("app.quickDemoSafetyNet")}
         </p>
         <p className="text-[11px] leading-relaxed text-[var(--sm-ink-muted)]">
-          Sample mode runs offline without login or API keys.
+          {t("app.sampleOfflineNote")}
         </p>
         <Button
           type="button"
@@ -382,45 +449,49 @@ export function App() {
           className="w-full"
           onClick={handleLoadSampleFixture}
         >
-          Load Full Fixture F
+          {t("settings.loadFixtureF")}
         </Button>
       </Card>
     ) : undefined;
 
   return (
-    <AppShell
-      activeTab={activeTab}
-      onTabChange={navigateToTab}
-      theme={theme}
-      onToggleTheme={handleToggleTheme}
-      mode={mode}
-      proxyStatus={proxyStatus}
-      badges={navBadges}
-      sidebarFooter={sidebarFooter}
-      headerAuth={
-        <AuthControls
-          variant="header"
-          publishableKey={publishableKey}
-          devBypassAuth={devBypassAuth}
-          mode={mode}
-          onModeChange={setMode}
-          onTokenGetterChange={(getter) => setTokenGetter(() => getter)}
-        />
-      }
-    >
-      {storageStatus === "loading" ? (
-        <Card className="space-y-3">
-          <div className="flex items-center gap-3">
-            <Mascot mood="resting" size={44} />
-            <div className="space-y-1.5">
-              <p className="text-sm font-semibold text-[var(--sm-ink)]">
-                Checking your saved local plans...
-              </p>
-              <p className="text-xs text-[var(--sm-ink-muted)]">
-                Loading local data...
-              </p>
+    <I18nProvider value={t}>
+      <AppShell
+        activeTab={activeTab}
+        onTabChange={navigateToTab}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        mode={mode}
+        proxyStatus={proxyStatus}
+        badges={navBadges}
+        sidebarFooter={sidebarFooter}
+        language={language}
+        onLanguageChange={handleLanguageChange}
+        t={t}
+        headerAuth={
+          <AuthControls
+            variant="header"
+            publishableKey={publishableKey}
+            devBypassAuth={devBypassAuth}
+            mode={mode}
+            onModeChange={setMode}
+            onTokenGetterChange={handleTokenGetterChange}
+          />
+        }
+      >
+        {storageStatus === "loading" ? (
+          <Card className="space-y-3">
+            <div className="flex items-center gap-3">
+              <Mascot mood="resting" size={44} />
+              <div className="space-y-1.5">
+                <p className="text-sm font-semibold text-[var(--sm-ink)]">
+                  {t("app.checkingSavedPlans")}
+                </p>
+                <p className="text-xs text-[var(--sm-ink-muted)]">
+                  {t("app.loadingLocalData")}
+                </p>
+              </div>
             </div>
-          </div>
           <div className="grid gap-2 sm:grid-cols-3">
             <div className="sm-skeleton h-10 rounded-xl" />
             <div className="sm-skeleton h-10 rounded-xl" />
@@ -468,6 +539,7 @@ export function App() {
                 void persistState(setup, nextPlans);
               }}
               onOpenBehind={() => navigateToTab("behind")}
+              onOpenWishlist={() => navigateToTab("wishlist")}
               onNavigateOverview={() => navigateToTab("overview")}
               briefingDismissed={briefingDismissed}
               onDismissBriefing={() => setBriefingDismissed(true)}
@@ -478,6 +550,7 @@ export function App() {
 
           {activeTab === "overview" && (
             <DashboardView
+              setup={setup}
               schedule={displayedSchedule}
               probabilities={probabilities}
               simulating={simulating}
@@ -593,12 +666,29 @@ export function App() {
             />
           )}
 
+          {activeTab === "wishlist" && (
+            <WishlistView
+              setup={setup}
+              plans={plans}
+              routing={routing}
+              mode={mode}
+              language={language === "auto" ? "en" : language}
+              onOpenSettings={() => navigateToTab("settings")}
+              {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
+            />
+          )}
+
           {activeTab === "settings" && (
             <SettingsView
               publishableKey={publishableKey}
               devBypassAuth={devBypassAuth}
               mode={mode}
               proxyStatus={proxyStatus}
+              language={language}
+              onLanguageChange={handleLanguageChange}
+              letterLanguage={letterLanguage}
+              onLetterLanguageChange={handleLetterLanguageChange}
+              t={t}
               setup={setup}
               onApplySetup={(nextSetup) => {
                 setSetup(nextSetup);
@@ -620,6 +710,7 @@ export function App() {
           )}
         </>
       )}
-    </AppShell>
+      </AppShell>
+    </I18nProvider>
   );
 }

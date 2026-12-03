@@ -64,9 +64,12 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 
 /**
  * Browser-safe audio transcription helper routed through `/api/llm` (`ilmu-asr-v4.2`).
+ * `languageHint` returns a BCP-47 tag passed to the ILMU ASR API ONLY when the
+ * user picked a fixed language; never called in "auto" (Stage A4).
  */
 export function createBrowserAudioTranscriber(
   config: Pick<ProxyProviderConfig, "endpoint" | "getToken" | "fetchImpl">,
+  options?: { languageHint?: () => string | null },
 ) {
   return async (
     audio: Blob,
@@ -79,10 +82,12 @@ export function createBrowserAudioTranscriber(
       : mime.includes("mp4") || mime.includes("m4a")
         ? "m4a"
         : "webm";
+    const hint = options?.languageHint?.() ?? null;
     const out = await transcribeAudioViaProxy(config, {
       audioBase64,
       mimeType: mime,
       filename: `voice-input.${ext}`,
+      ...(hint ? { language: hint } : {}),
     });
     return {
       text: out.text,

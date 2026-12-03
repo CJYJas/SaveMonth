@@ -19,6 +19,7 @@ import {
 import feeKb from "../../../../../data/fee-knowledge-base.json";
 import type { AppMode } from "../../auth/AuthControls";
 import { formatSenToRM } from "../../format";
+import { useT } from "../../i18n";
 import { createSampleRouting } from "../../sample/sampleFlow";
 import { ProvenanceBadge } from "../ProvenanceBadge";
 import { Button, Card, Mascot, Notice } from "../ui";
@@ -67,6 +68,7 @@ export function BehindView({
   onPreviewProposal,
   onOpenSettings,
 }: BehindViewProps) {
+  const t = useT();
   const [overdueInput, setOverdueInput] = useState(initialOverdueInput);
   const [lateCountInput, setLateCountInput] = useState(
     initialLateInstalmentsInput,
@@ -102,17 +104,13 @@ export function BehindView({
     setDraftNote(null);
     setCopiedNotice(false);
     if (!setup) {
-      setFormError(
-        "Apply your Monthly Setup in Settings first so SafeMonth can check your cash flow.",
-      );
+      setFormError(t("behind.errSetupFirst"));
       return;
     }
 
     const parsedAmount = normaliseMoney(rawAmount);
     if (!parsedAmount.ok || parsedAmount.value <= 0) {
-      setFormError(
-        "Enter a valid positive overdue amount in RM (e.g. RM1,000 or 1000.00).",
-      );
+      setFormError(t("behind.errInvalidOverdue"));
       return;
     }
 
@@ -120,9 +118,7 @@ export function BehindView({
     if (rawLateCount.trim()) {
       const n = Number(rawLateCount.trim());
       if (!Number.isInteger(n) || n <= 0) {
-        setFormError(
-          "Late instalments must be a whole positive number, or leave it blank.",
-        );
+        setFormError(t("behind.errInvalidLateCount"));
         return;
       }
       parsedLate = n;
@@ -139,13 +135,13 @@ export function BehindView({
     setFeeNote(null);
     if (!termsText.trim()) {
       setVerifiedFees([]);
-      setFeeNote("Paste T&C text first to check verified late-fee clauses.");
+      setFeeNote(t("behind.errPasteTerms"));
       return;
     }
     const activeRouting =
       mode === "sample" ? createSampleRouting("fees") : routing;
     if (!activeRouting) {
-      setFeeNote("Switch to Sample mode or sign in for Live mode to scan T&Cs.");
+      setFeeNote(t("behind.errTermsAuth"));
       return;
     }
     setFeeBusy(true);
@@ -159,11 +155,11 @@ export function BehindView({
       setFeeProvenance(analyzed.provenance);
       setFeeNote(
         analyzed.verifiedFees.length > 0
-          ? `Verified ${analyzed.verifiedFees.length} T&C clause(s).`
-          : "No verified fee clause matched the pasted text; no late fee will be assumed.",
+          ? t("behind.verifiedClauses", [analyzed.verifiedFees.length])
+          : t("behind.noVerifiedClauses"),
       );
     } catch {
-      setFeeNote("Could not scan T&Cs right now; no late fee will be assumed.");
+      setFeeNote(t("behind.scanTermsFailed"));
     } finally {
       setFeeBusy(false);
     }
@@ -178,7 +174,7 @@ export function BehindView({
     const activeRouting =
       mode === "sample" ? createSampleRouting("behind") : routing;
     if (!activeRouting) {
-      setDraftNote("Switch to Sample mode or sign in for Live mode to draft.");
+      setDraftNote(t("behind.authToDraft"));
       return;
     }
 
@@ -198,11 +194,11 @@ export function BehindView({
       setDraftProvenance(drafted.provenance);
       setDraftNote(
         drafted.usedFallbackTemplate
-          ? "Generated from verified engine catch-up template."
-          : "Grounded against verified schedule figures. Edit before copying.",
+          ? t("behind.draftedTemplateNote")
+          : t("behind.draftedGroundedNote"),
       );
     } catch {
-      setDraftNote("Could not draft the catch-up letter right now.");
+      setDraftNote(t("behind.draftFailed"));
     } finally {
       setDraftBusy(false);
     }
@@ -226,10 +222,12 @@ export function BehindView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-[var(--sm-ink)] sm:text-lg">
-              I&apos;m Behind — Catch-Up Planner
+              {t("behind.title")}
             </h2>
             <p className="text-xs text-[var(--sm-ink-muted)]">
-              Explore catch-up spreads across {setup ? `${setup.startMonth}..+2` : "the next 3 months"} without pushing months into the red.
+              {setup
+                ? t("behind.subtitleWithStart", [setup.startMonth])
+                : t("behind.subtitleDefault")}
             </p>
           </div>
           {!setup && onOpenSettings && (
@@ -239,7 +237,7 @@ export function BehindView({
               compact
               onClick={onOpenSettings}
             >
-              Open Budget Setup
+              {t("dashboard.openBudgetSetup")}
             </Button>
           )}
         </div>
@@ -247,10 +245,9 @@ export function BehindView({
         {/* Always visible above the fold on 360px screens */}
         <Notice tone="warning">
           <span className="font-bold">
-            These options are proposals, not agreed arrangements
+            {t("sensitive.proposalsNotAgreed")}
           </span>{" "}
-          — the issuer decides whether to accept. SafeMonth never estimates late
-          fees or asks for account numbers or IDs.
+          {t("behind.safetyTailNote")}
         </Notice>
 
         <form
@@ -265,14 +262,14 @@ export function BehindView({
               htmlFor="behind-overdue"
               className="block text-xs font-semibold text-[var(--sm-ink)]"
             >
-              Overdue amount (RM)
+              {t("behind.overdueLabel")}
             </label>
             <input
               id="behind-overdue"
               type="text"
               value={overdueInput}
               onChange={(e) => setOverdueInput(e.target.value)}
-              placeholder="e.g. RM 1,000.00"
+              placeholder={t("behind.overduePlaceholder")}
               className="sm-input mt-1 w-full"
             />
           </div>
@@ -282,7 +279,7 @@ export function BehindView({
               htmlFor="behind-late-count"
               className="block text-xs font-semibold text-[var(--sm-ink)]"
             >
-              Instalments overdue (optional)
+              {t("behind.lateCountLabel")}
             </label>
             <input
               id="behind-late-count"
@@ -290,7 +287,7 @@ export function BehindView({
               inputMode="numeric"
               value={lateCountInput}
               onChange={(e) => setLateCountInput(e.target.value)}
-              placeholder="Optional count (e.g. 2)"
+              placeholder={t("behind.lateCountPlaceholder")}
               className="sm-input mt-1 w-full"
             />
           </div>
@@ -300,21 +297,21 @@ export function BehindView({
               htmlFor="behind-issuer"
               className="block text-xs font-semibold text-[var(--sm-ink)]"
             >
-              Issuer / provider label (optional)
+              {t("behind.issuerLabel")}
             </label>
             <input
               id="behind-issuer"
               type="text"
               value={issuer}
               onChange={(e) => setIssuer(e.target.value)}
-              placeholder="e.g. Card Issuer Team"
+              placeholder={t("behind.issuerPlaceholder")}
               className="sm-input mt-1 w-full"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
             <Button type="submit" variant="primary" compact>
-              Find Catch-Up Options
+              {t("behind.findOptionsBtn")}
             </Button>
             {mode === "sample" && (
               <>
@@ -328,7 +325,7 @@ export function BehindView({
                     runSolve("RM1,000", "");
                   }}
                 >
-                  Sample RM1,000 Overdue
+                  {t("behind.sample1000Btn")}
                 </Button>
                 <Button
                   type="button"
@@ -340,7 +337,7 @@ export function BehindView({
                     runSolve("RM5,000", "");
                   }}
                 >
-                  Sample RM5,000 (Empty State)
+                  {t("behind.sample5000Btn")}
                 </Button>
               </>
             )}
@@ -356,14 +353,12 @@ export function BehindView({
             <Mascot mood="resting" size={44} />
             <div className="space-y-2">
               <h3 className="text-sm font-bold text-[var(--sm-ink)]">
-                No catch-up plan fits without a red month
+                {t("behind.emptyTitle")}
               </h3>
               <p className="text-xs leading-relaxed text-[var(--sm-ink-muted)]">
-                Across {result.allowedStartMonths.join(", ")} (cash, 3, 6, or 12
-                months), every catch-up schedule leaves at least one affected
-                month below RM 0.00.
+                {t("behind.emptyDesc", [result.allowedStartMonths.join(", ")])}
               </p>
-              <Notice tone="info">{AKPK_COUNSELLING_NOTICE}</Notice>
+              <Notice tone="info">{t("sensitive.akpkLine")}</Notice>
             </div>
           </div>
         </Card>
@@ -374,10 +369,12 @@ export function BehindView({
           <Card radius="xl" className="space-y-3 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-[var(--sm-ink)]">
-                Proposed Catch-Up Options ({result.proposals.length})
+                {t("behind.proposalsTitle", [result.proposals.length])}
               </h3>
               <span className="sm-num text-xs text-[var(--sm-ink-muted)]">
-                Overdue: {formatSenToRM(result.overdueAmountSen)}
+                {t("behind.overduePrefix", [
+                  formatSenToRM(result.overdueAmountSen),
+                ])}
               </span>
             </div>
 
@@ -403,24 +400,31 @@ export function BehindView({
                         <span className="rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--sm-accent-soft-ink)]">
                           #{idx + 1} ·{" "}
                           {proposal.term === 1
-                            ? "Cash"
-                            : `${proposal.term} months`}
+                            ? t("behind.cashBadge")
+                            : t("behind.monthsBadge", [proposal.term])}
                         </span>
                         <span className="sm-num font-semibold text-[var(--sm-ink)]">
-                          Start {proposal.purchase.month}
+                          {t("behind.startPrefix", [proposal.purchase.month])}
                         </span>
                       </div>
 
                       <p className="sm-num font-bold text-[var(--sm-ink)]">
                         {proposal.term === 1
-                          ? `${formatSenToRM(proposal.purchase.amountSen)} lump sum`
-                          : `${formatSenToRM(firstAffected?.purchaseOutflowSen ?? 0)}/mo × ${proposal.term}`}
+                          ? t("behind.lumpSumSuffix", [
+                              formatSenToRM(proposal.purchase.amountSen),
+                            ])
+                          : t("behind.instalmentLine", [
+                              formatSenToRM(
+                                firstAffected?.purchaseOutflowSen ?? 0,
+                              ),
+                              proposal.term,
+                            ])}
                       </p>
 
                       {proposal.tightMonths.length > 0 ? (
                         <div className="flex flex-wrap items-center gap-1 pt-0.5">
                           <span className="font-medium text-[var(--sm-amber-ink)]">
-                            Tight (amber):
+                            {t("behind.tightAmberLabel")}
                           </span>
                           {proposal.tightMonths.map((tm) => (
                             <span
@@ -433,7 +437,7 @@ export function BehindView({
                         </div>
                       ) : (
                         <p className="font-semibold text-[var(--sm-green-ink)]">
-                          All affected months stay green
+                          {t("behind.allGreenLabel")}
                         </p>
                       )}
                     </div>
@@ -451,7 +455,7 @@ export function BehindView({
                             })
                           }
                         >
-                          Preview
+                          {t("behind.previewBtn")}
                         </Button>
                       )}
                       <Button
@@ -461,7 +465,7 @@ export function BehindView({
                         disabled={draftBusy}
                         onClick={() => void handleDraftForProposal(proposal)}
                       >
-                        Draft Letter
+                        {t("behind.draftLetterBtn")}
                       </Button>
                     </div>
                   </article>
@@ -473,28 +477,26 @@ export function BehindView({
           <Card radius="xl" className="space-y-3 lg:col-span-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-[var(--sm-ink)]">
-                Catch-Up Request Letter
+                {t("behind.letterCardTitle")}
               </h3>
               <ProvenanceBadge provenance={draftProvenance} />
             </div>
 
             <p className="text-xs text-[var(--sm-ink-muted)]">
-              Uses placeholders (<code>[Your name]</code>,{" "}
-              <code>[Account number]</code>). Review and edit before copying.
-              SafeMonth never sends messages for you.
+              {t("behind.placeholdersNote")}
             </p>
 
             <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] p-3 text-xs">
               <summary className="cursor-pointer font-semibold text-[var(--sm-ink)]">
-                Optional: Verify late-fee clause from T&amp;Cs (never estimated)
+                {t("behind.feeSummaryToggle")}
               </summary>
               <div className="mt-2.5 space-y-2">
                 <textarea
                   rows={2}
-                  aria-label="Optional terms text for fee verification"
+                  aria-label={t("behind.termsAria")}
                   value={termsText}
                   onChange={(e) => setTermsText(e.target.value)}
-                  placeholder="Paste issuer T&C text if you want a verified fee quote cited..."
+                  placeholder={t("behind.termsPlaceholder")}
                   className="sm-input w-full resize-y text-xs"
                 />
                 <div className="flex flex-wrap items-center gap-2">
@@ -505,7 +507,9 @@ export function BehindView({
                     disabled={feeBusy}
                     onClick={() => void handleVerifyTermsFee()}
                   >
-                    {feeBusy ? "Scanning..." : "Verify Fee Clause"}
+                    {feeBusy
+                      ? t("behind.scanningBtn")
+                      : t("behind.scanTermsBtn")}
                   </Button>
                   <ProvenanceBadge provenance={feeProvenance} />
                 </div>
@@ -521,13 +525,13 @@ export function BehindView({
 
             <textarea
               rows={8}
-              aria-label="Editable catch-up request letter"
+              aria-label={t("behind.letterAria")}
               value={draftText}
               onChange={(e) => {
                 setDraftText(e.target.value);
                 setCopiedNotice(false);
               }}
-              placeholder="Select a catch-up proposal and click Draft Letter to generate a grounded template with placeholders..."
+              placeholder={t("behind.letterPlaceholder")}
               className="sm-input w-full resize-y leading-relaxed"
             />
 
@@ -539,11 +543,11 @@ export function BehindView({
                 disabled={!draftText.trim()}
                 onClick={() => void handleCopy()}
               >
-                Copy Edited Draft
+                {t("behind.copyDraftBtn")}
               </Button>
               {copiedNotice && (
                 <span className="text-xs font-semibold text-[var(--sm-green-ink)]">
-                  Copied to clipboard.
+                  {t("common.copied")}
                 </span>
               )}
             </div>

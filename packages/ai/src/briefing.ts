@@ -14,12 +14,18 @@ import {
   formatSenToRM,
   verifyExplanationGrounding,
 } from "./validators/grounding";
+import {
+  buildOutputLanguageSuffix,
+  type OutputLanguage,
+} from "./validators/language";
 
 export interface DraftBriefingNoteRequest {
   setup: Setup;
   plans: readonly Plan[];
   briefing?: ProactiveBriefing;
   routing: RoleRouting;
+  /** Language for the briefing note prose (default English). */
+  outputLanguage?: OutputLanguage;
 }
 
 export interface DraftBriefingNoteResult {
@@ -114,7 +120,7 @@ export async function draftBriefingNote(
         messages: [
           {
             role: "user",
-            content: `Write at most 2 concise sentences summarising this verified briefing:\n${JSON.stringify(summaryPayload)}`,
+            content: `Write at most 2 concise sentences summarising this verified briefing:\n${JSON.stringify(summaryPayload)} ${buildOutputLanguageSuffix(req.outputLanguage ?? "en")}`,
           },
         ],
         temperature: 0,

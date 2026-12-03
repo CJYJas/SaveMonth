@@ -7,6 +7,7 @@ import type {
   WhatIfResult,
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
+import { useT } from "../../i18n";
 import { ConstraintSolverPanel } from "../ConstraintSolverPanel";
 import { WhatIfPanel } from "../WhatIfPanel";
 import { Button, Notice } from "../ui";
@@ -56,13 +57,14 @@ export function AdvisorView({
   onOpenOverview,
   onTranscribeAudio,
 }: AdvisorViewProps) {
+  const t = useT();
   return (
     <div className="space-y-4">
       {hasPreviewApplied && (
         <Notice tone="success">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold">
-              Preview updated on your 12-month Outlook.
+              {t("advisor.previewUpdated")}
             </span>
             <Button
               type="button"
@@ -70,7 +72,7 @@ export function AdvisorView({
               compact
               onClick={onOpenOverview}
             >
-              View 12-Month Outlook
+              {t("advisor.viewOutlookBtn")}
             </Button>
           </div>
         </Notice>

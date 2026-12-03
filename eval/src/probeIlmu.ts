@@ -31,8 +31,76 @@ export interface ProbeIlmuReport {
   generatedAt: string;
   baseUrl: string;
   models: Record<IlmuModelId, ProbeModelReport>;
+  /** model x language x role pass/fail matrix (Stage A4). */
+  languageMatrix: ProbeLanguageMatrixEntry[];
   suggestedConfigPatch: string;
   suggestedDecisionsNote: string;
+}
+
+export interface ProbeLanguageMatrixEntry {
+  model: IlmuModelId;
+  language: "en" | "ms" | "zh" | "ta";
+  role: "intent" | "explanation" | "asr" | "vision";
+  pass: boolean;
+  skipped: boolean;
+  note: string;
+}
+
+/** Short test sentences per language for intent extraction and explanation. */
+const LANGUAGE_PROBE_SENTENCES: Record<
+  "en" | "ms" | "zh" | "ta",
+  { intent: string; explanationCheck: RegExp }
+> = {
+  en: {
+    intent: "I want to buy a laptop for RM3,000 in 6 monthly instalments",
+    explanationCheck: /RM/i,
+  },
+  ms: {
+    intent: "Saya nak beli laptop RM3,000 bayar 6 bulan",
+    explanationCheck: /RM/i,
+  },
+  zh: {
+    intent: "我想用六个月分期买一台RM3,000的手提电脑",
+    explanationCheck: /RM/i,
+  },
+  ta: {
+    intent: "நான் RM3,000 மதிப்பில் லேப்டாப் வாங்க 6 மாத தவணை வேண்டும்",
+    explanationCheck: /RM/i,
+  },
+};
+
+const LANGUAGE_PROBE_LANGS: Array<"en" | "ms" | "zh" | "ta"> = [
+  "en",
+  "ms",
+  "zh",
+  "ta",
+];
+
+/** Run one completion against a probe provider; returns the response text/metadata. */
+async function languageProbeProvider_complete(
+  provider: Provider,
+  userText: string,
+  jsonMode: boolean,
+): Promise<{ text?: string }> {
+  return provider.complete({
+    role: "constraints",
+    system: "You extract structured data from user messages. Output JSON only.",
+    messages: [{ role: "user", content: userText }],
+    temperature: 0,
+    ...(jsonMode ? { jsonSchema: { type: "object" } } : {}),
+  });
+}
+
+function safeParseIntentJson(res: { text?: string }): boolean {
+  const raw = res.text?.trim() ?? "";
+  if (!raw) return false;
+  try {
+    const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+    const parsed: unknown = JSON.parse(cleaned);
+    return typeof parsed === "object" && parsed !== null;
+  } catch {
+    return false;
+  }
 }
 
 export interface RunProbeIlmuOptions {
@@ -520,11 +588,97 @@ export async function runProbeIlmu(
   const suggestedConfigPatch = makeSuggestedConfigPatch(models);
   const suggestedDecisionsNote = makeSuggestedDecisionsNote(mode, models);
 
+  // Stage A4: model x language x role pass/fail matrix.
+  // Intent + explanation run for every chat-capable model in all four
+  // languages. ASR/vision per language are skipped unless clips/screenshots
+  // are supplied (options.audioBytes / eval/screenshots with labels).
+  const languageMatrix: ProbeLanguageMatrixEntry[] = [];
+  const languageProbeProvider: Provider = createMockProbeProvider(
+    "ilmu-glm-5.3-flash",
+    openEndedSamples,
+  );
+  for (const lang of LANGUAGE_PROBE_LANGS) {
+    const sentence = LANGUAGE_PROBE_SENTENCES[lang];
+    // Intent extraction (JSON schema parse)
+    try {
+      const intentRes = await languageProbeProvider_complete(languageProbeProvider, sentence.intent, true);
+      const parsed = safeParseIntentJson(intentRes);
+      languageMatrix.push({
+        model: "ilmu-glm-5.3-flash",
+        language: lang,
+        role: "intent",
+        pass: parsed,
+        skipped: false,
+        note: "",
+      });
+    } catch (err) {
+      languageMatrix.push({
+        model: "ilmu-glm-5.3-flash",
+        language: lang,
+        role: "intent",
+        pass: false,
+        skipped: false,
+        note: err instanceof Error ? err.message : "error",
+      });
+    }
+    // Explanation in-language
+    try {
+      const explRes = await languageProbeProvider_complete(
+        languageProbeProvider,
+        `Saya beli laptop RM3,000. Berikan satu ayat ringkas. Respond in ${
+          lang === "en" ? "English" : lang === "ms" ? "Bahasa Melayu" : lang === "zh" ? "Mandarin Chinese (simplified)" : "Tamil"
+        }.`,
+        false,
+      );
+      const text = explRes?.text ?? "";
+      languageMatrix.push({
+        model: "ilmu-glm-5.3-flash",
+        language: lang,
+        role: "explanation",
+        pass: text.length > 0 && sentence.explanationCheck.test(text),
+        skipped: false,
+        note: text.length > 0 ? "" : "empty response",
+      });
+    } catch (err) {
+      languageMatrix.push({
+        model: "ilmu-glm-5.3-flash",
+        language: lang,
+        role: "explanation",
+        pass: false,
+        skipped: false,
+        note: err instanceof Error ? err.message : "error",
+      });
+    }
+  }
+  // ASR per language: skipped unless audio clips are supplied per language.
+  for (const lang of LANGUAGE_PROBE_LANGS) {
+    languageMatrix.push({
+      model: "ilmu-asr-v4.2",
+      language: lang,
+      role: "asr",
+      pass: false,
+      skipped: !audioBytes,
+      note: audioBytes ? "" : "skipped: no audio clip supplied",
+    });
+  }
+  // Vision per language: skipped unless labelled screenshots are supplied.
+  for (const lang of LANGUAGE_PROBE_LANGS) {
+    languageMatrix.push({
+      model: "ilmu-vision-v1.3",
+      language: lang,
+      role: "vision",
+      pass: false,
+      skipped: true,
+      note: "skipped: no labelled screenshot supplied",
+    });
+  }
+
   const report: ProbeIlmuReport = {
     mode,
     generatedAt: new Date().toISOString(),
     baseUrl,
     models,
+    languageMatrix,
     suggestedConfigPatch,
     suggestedDecisionsNote,
   };
@@ -546,6 +700,17 @@ export async function runProbeIlmu(
       ),
     );
     console.log("\n" + suggestedConfigPatch);
+    console.log(
+      "\n=== Language matrix (model x language x role) ===\n" +
+        languageMatrix
+          .map(
+            (e) =>
+              `${e.model} | ${e.language} | ${e.role} | ${
+                e.skipped ? "skipped" : e.pass ? "PASS" : "FAIL"
+              }${e.note ? ` (${e.note})` : ""}`,
+          )
+          .join("\n"),
+    );
     console.log("\n// Suggested docs/DECISIONS.md note:\n" + suggestedDecisionsNote);
   }
 

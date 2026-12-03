@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useT } from "../i18n";
 import { Button, Card, Notice } from "./ui";
 
 interface StorageControlsProps {
@@ -20,6 +21,7 @@ export function StorageControls({
   onDisableEncryption,
   onClearData,
 }: StorageControlsProps) {
+  const t = useT();
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -71,25 +73,24 @@ export function StorageControls({
       <Card tone="warning" className="space-y-4">
         <div>
           <h2 className="text-lg font-bold text-[var(--sm-ink)]">
-            Unlock Local Data
+            {t("storage.unlockTitle")}
           </h2>
           <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
-            Your setup and plans are encrypted on this device. Enter your
-            passphrase to restore them, or clear local data to start over.
+            {t("storage.unlockSubtitle")}
           </p>
         </div>
 
         <form onSubmit={handleUnlock} className="flex flex-wrap gap-2.5">
           <input
             type="password"
-            aria-label="Passphrase"
+            aria-label={t("storage.passphraseAria")}
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
-            placeholder="Enter passphrase"
+            placeholder={t("storage.passphrasePlaceholder")}
             className="sm-input min-w-0 flex-1 basis-56"
           />
           <Button type="submit" variant="primary" disabled={busy}>
-            Unlock
+            {t("storage.unlockBtn")}
           </Button>
           <Button
             type="button"
@@ -97,7 +98,7 @@ export function StorageControls({
             disabled={busy}
             onClick={handleClear}
           >
-            Clear My Data
+            {t("storage.clearBtn")}
           </Button>
         </form>
 
@@ -111,13 +112,11 @@ export function StorageControls({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm text-[var(--sm-ink-muted)]">
           <span className="font-semibold text-[var(--sm-ink)]">
-            Device Storage:{" "}
+            {t("storage.deviceStorageLabel")}{" "}
           </span>
-          Saved automatically in IndexedDB on this browser.{" "}
+          {t("storage.savedAuto")}{" "}
           <span className="font-semibold text-[var(--sm-ink)]">
-            {isEncrypted
-              ? "Passphrase encryption enabled."
-              : "Passphrase encryption is optional."}
+            {isEncrypted ? t("storage.encryptedOn") : t("storage.encryptedOff")}
           </span>
         </div>
 
@@ -130,7 +129,7 @@ export function StorageControls({
               disabled={busy}
               onClick={handleDisableEncryption}
             >
-              Disable Encryption
+              {t("storage.disableEncBtn")}
             </Button>
           )}
           <Button
@@ -140,7 +139,7 @@ export function StorageControls({
             disabled={busy}
             onClick={handleClear}
           >
-            Clear My Data
+            {t("storage.clearBtn")}
           </Button>
         </div>
       </div>
@@ -152,10 +151,10 @@ export function StorageControls({
         >
           <input
             type="password"
-            aria-label="Optional encryption passphrase"
+            aria-label={t("storage.optPassAria")}
             value={passphrase}
             onChange={(e) => setPassphrase(e.target.value)}
-            placeholder="Optional passphrase to encrypt local data"
+            placeholder={t("storage.optPassPlaceholder")}
             className="sm-input min-w-0 flex-1 basis-56 text-xs"
           />
           <Button
@@ -164,7 +163,7 @@ export function StorageControls({
             compact
             disabled={busy || !passphrase.trim()}
           >
-            Enable Optional Encryption
+            {t("storage.enableEncBtn")}
           </Button>
         </form>
       )}

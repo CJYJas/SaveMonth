@@ -18,6 +18,10 @@ import {
   formatSenToRM,
   verifyExplanationGrounding,
 } from "./validators/grounding";
+import {
+  buildOutputLanguageSuffix,
+  type OutputLanguage,
+} from "./validators/language";
 
 export interface DraftHardshipRequest {
   setup: Setup;
@@ -29,6 +33,8 @@ export interface DraftHardshipRequest {
   fallbackTemplate?: string;
   routing: RoleRouting;
   allowFallback?: boolean;
+  /** Language for the drafted letter prose (default English). */
+  outputLanguage?: OutputLanguage;
 }
 
 export interface DraftHardshipResult {
@@ -114,7 +120,11 @@ export async function draftHardshipLetter(
   }`;
 
   const allowFallback = req.allowFallback ?? false;
-  const messages: Message[] = [{ role: "user", content: userMsg }];
+  const outputLanguage: OutputLanguage = req.outputLanguage ?? "en";
+  const languageSuffix = buildOutputLanguageSuffix(outputLanguage);
+  const messages: Message[] = [
+    { role: "user", content: `${userMsg} ${languageSuffix}` },
+  ];
   let provenance: CompletionProvenance | undefined;
 
   const first = await completeWithCascade(
@@ -207,7 +217,7 @@ export async function draftHardshipLetter(
           {
             role: "drafter",
             system: DRAFTER_SYSTEM_PROMPT,
-            messages: [{ role: "user", content: userMsg }],
+            messages: [{ role: "user", content: `${userMsg} ${languageSuffix}` }],
             temperature: 0,
           },
           req.routing,

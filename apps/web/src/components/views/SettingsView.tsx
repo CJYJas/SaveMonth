@@ -1,9 +1,13 @@
 import { useEffect } from "react";
 import type { Setup } from "@safemonth/core";
 import type { AppMode } from "../../auth/AuthControls";
+import type { AppLanguage } from "../../i18n/config";
+import { LANGUAGES_CONFIG } from "../../i18n/config";
+import type { Translator } from "../../i18n";
 import { SAMPLE_EVAL_REPORT } from "../../sample/sampleEvalReport";
 import type { ProxyReachability } from "../layout/AppShell";
 import { EvalSummarySlide } from "../EvalSummarySlide";
+import { LanguageSwitcher } from "../LanguageSwitcher";
 import { SetupForm } from "../SetupForm";
 import { StorageControls } from "../StorageControls";
 import { Button, Card, Notice } from "../ui";
@@ -13,6 +17,11 @@ interface SettingsViewProps {
   devBypassAuth: boolean;
   mode: AppMode;
   proxyStatus: ProxyReachability;
+  language: AppLanguage;
+  onLanguageChange: (lang: AppLanguage) => void;
+  letterLanguage: "en" | "ms";
+  onLetterLanguageChange: (lang: "en" | "ms") => void;
+  t: Translator;
   setup: Setup | null;
   onApplySetup: (setup: Setup) => void;
   showEvalSlide: boolean;
@@ -34,6 +43,11 @@ export function SettingsView({
   devBypassAuth,
   mode,
   proxyStatus,
+  language,
+  onLanguageChange,
+  letterLanguage,
+  onLetterLanguageChange,
+  t,
   setup,
   onApplySetup,
   showEvalSlide,
@@ -68,29 +82,89 @@ export function SettingsView({
 
         <div className="space-y-6">
           <Card radius="xl" className="space-y-3">
+            <h2 className="text-lg font-bold text-[var(--sm-ink)]">
+              {t("settings.languageHeading")}
+            </h2>
+            <LanguageSwitcher
+              language={language}
+              onLanguageChange={onLanguageChange}
+              t={t}
+              variant="settings"
+            />
+            <p className="text-xs text-[var(--sm-ink-muted)]">
+              {t("settings.languageHint")}
+            </p>
+            <div className="border-t border-[var(--sm-border)] pt-3">
+              <h3 className="text-sm font-bold text-[var(--sm-ink)]">
+                {t("settings.letterLanguageHeading")}
+              </h3>
+              <p className="mt-1 text-xs text-[var(--sm-ink-muted)]">
+                {t("settings.letterLanguageHint")}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {(
+                  [
+                    ["en", "English"],
+                    ["ms", "Bahasa Melayu"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={letterLanguage === id}
+                    onClick={() => onLetterLanguageChange(id)}
+                    className={`sm-press min-h-[40px] rounded-xl border px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+                      letterLanguage === id
+                        ? "border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] text-[var(--sm-accent-soft-ink)]"
+                        : "border-[var(--sm-border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {(language === "zh" || language === "ta") && (
+                <Notice tone="info">
+                  {t("settings.bankNoteZhTa")}
+                </Notice>
+              )}
+            </div>
+            {/* Per-language model capability flags (probe-gated). */}
+            <p className="text-[11px] text-[var(--sm-ink-subtle,theme(colors.slate.400))]">
+              {LANGUAGES_CONFIG.filter((l) => l.id !== "auto")
+                .map(
+                  (l) =>
+                    `${l.nativeLabel}: ${l.beta ? t("common.betaLabel") : t("settings.okBadge")}`,
+                )
+                .join(" · ")}
+            </p>
+          </Card>
+
+          <Card radius="xl" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-bold text-[var(--sm-ink)]">
-                AI Proxy &amp; Access Status
+                {t("settings.proxyHeading")}
               </h2>
               <span className="rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--sm-ink)]">
-                {mode === "live" ? "Live mode" : "Sample mode"}
+                {mode === "live"
+                  ? t("common.liveModeLabel")
+                  : t("common.sampleModeLabel")}
               </span>
             </div>
 
             {mode === "sample" ? (
               <Notice tone="info">
-                Offline Sample mode runs deterministic local demos with zero
-                network calls or API keys.
+                {t("settings.sampleOfflineNotice")}
               </Notice>
             ) : (
               <Notice
                 tone={proxyStatus === "connected" ? "success" : "warning"}
               >
                 {proxyStatus === "connected"
-                  ? "Connected to /api/llm proxy. Live requests route server-side to ILMU."
+                  ? t("settings.proxyConnectedNotice")
                   : proxyStatus === "checking"
-                    ? "Checking /api/llm proxy reachability..."
-                    : "Could not reach /api/llm right now. Ensure `pnpm dev` is running."}
+                    ? t("settings.proxyCheckingNotice")
+                    : t("settings.proxyUnreachableNotice")}
               </Notice>
             )}
 
@@ -107,9 +181,7 @@ export function SettingsView({
             {!hasClerk &&
               (!import.meta.env.DEV || import.meta.env.PROD || !devBypassAuth) && (
                 <Notice tone="info">
-                  Clerk sign-in is not configured (
-                  <code>VITE_CLERK_PUBLISHABLE_KEY</code> unset). Sample mode
-                  works locally without login.
+                  {t("settings.clerkMissingNotice")}
                 </Notice>
               )}
           </Card>
@@ -118,10 +190,10 @@ export function SettingsView({
             <Card tone="accent" radius="xl" className="space-y-3">
               <div>
                 <h2 className="text-base font-bold text-[var(--sm-accent-soft-ink)]">
-                  Demo Rehearsal (Offline Sample Mode)
+                  {t("settings.demoHeading")}
                 </h2>
                 <p className="mt-1 text-xs text-[var(--sm-ink-muted)]">
-                  Runs the full flow without login or network calls.
+                  {t("settings.demoSubtitle")}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -131,7 +203,7 @@ export function SettingsView({
                   compact
                   onClick={onLoadSampleFixture}
                 >
-                  Load Full Fixture F
+                  {t("settings.loadFixtureF")}
                 </Button>
                 <Button
                   type="button"
@@ -139,7 +211,7 @@ export function SettingsView({
                   compact
                   onClick={onLoadSampleSetup}
                 >
-                  Load Sample Setup
+                  {t("settings.loadSampleSetup")}
                 </Button>
                 <Button
                   type="button"
@@ -147,7 +219,9 @@ export function SettingsView({
                   compact
                   onClick={onToggleEvalSlide}
                 >
-                  {showEvalSlide ? "Hide Eval Slide" : "Show Eval Slide"}
+                  {showEvalSlide
+                    ? t("settings.hideEvalSlide")
+                    : t("settings.showEvalSlide")}
                 </Button>
               </div>
             </Card>
@@ -169,7 +243,7 @@ export function SettingsView({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Evaluation Summary"
+          aria-label={t("settings.evalDialogAria")}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
           onClick={onToggleEvalSlide}
         >
@@ -179,7 +253,7 @@ export function SettingsView({
           >
             <div className="mb-3 flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wide text-[var(--sm-ink-muted)]">
-                Benchmark &amp; Safety Report
+                {t("settings.evalBanner")}
               </span>
               <Button
                 type="button"
@@ -187,7 +261,7 @@ export function SettingsView({
                 compact
                 onClick={onToggleEvalSlide}
               >
-                Close Eval Slide
+                {t("settings.closeEvalSlide")}
               </Button>
             </div>
             <EvalSummarySlide report={SAMPLE_EVAL_REPORT} />

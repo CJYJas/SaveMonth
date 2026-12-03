@@ -17,6 +17,7 @@ import {
 } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
 import { formatSenToRM } from "../format";
+import { type Translator, useT } from "../i18n";
 import { createSampleRouting } from "../sample/sampleFlow";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { Button, Card, Notice } from "./ui";
@@ -41,18 +42,22 @@ interface ConstraintSolverPanelProps {
 function formatConstraintChip(
   constraint: Constraint,
   bufferSen: number,
+  t: Translator,
 ): string {
   switch (constraint.type) {
     case "no_new_instalments":
-      return "Cash only (no new instalments)";
+      return t("solver.cashOnly");
     case "protect_savings": {
       const totalSpare = bufferSen + constraint.amountSen;
-      return `Keep at least ${formatSenToRM(totalSpare)} spare in affected months`;
+      return t("solver.protectSavings", [formatSenToRM(totalSpare)]);
     }
     case "max_outflow_in_month":
-      return `Max total outflow in ${constraint.month}: ${formatSenToRM(constraint.amountSen)}`;
+      return t("solver.maxOutflow", [
+        constraint.month,
+        formatSenToRM(constraint.amountSen),
+      ]);
     case "max_instalment_term":
-      return `Max instalment term: ${constraint.n} months`;
+      return t("solver.maxTerm", [constraint.n]);
   }
 }
 
@@ -68,6 +73,7 @@ export function ConstraintSolverPanel({
   onPreviewOption,
   onTranscribeAudio,
 }: ConstraintSolverPanelProps) {
+  const t = useT();
   const [purchaseName, setPurchaseName] = useState("Laptop");
   const [purchaseAmount, setPurchaseAmount] = useState("RM3,000");
   const [interest3, setInterest3] = useState("");
@@ -88,7 +94,7 @@ export function ConstraintSolverPanel({
   async function handleParseConstraints() {
     setErrorBanner(null);
     if (!setup) {
-      setErrorBanner("Apply Monthly Setup before parsing constraints.");
+      setErrorBanner(t("solver.errSetupParse"));
       return;
     }
     if (!constraintInput.trim()) {
@@ -99,9 +105,7 @@ export function ConstraintSolverPanel({
     const activeRouting =
       mode === "sample" ? createSampleRouting("constraints") : routing;
     if (!activeRouting) {
-      setErrorBanner(
-        "Switch to Sample mode or sign in for Live mode to parse natural-language constraints.",
-      );
+      setErrorBanner(t("solver.errAuthParse"));
       return;
     }
 
@@ -117,7 +121,7 @@ export function ConstraintSolverPanel({
       setParseProvenance(parsed.provenance);
       setResult(null);
     } catch {
-      setErrorBanner("Could not parse constraints right now.");
+      setErrorBanner(t("solver.errParseFailed"));
     } finally {
       setBusy(false);
     }
@@ -126,17 +130,17 @@ export function ConstraintSolverPanel({
   function handleSolve() {
     setErrorBanner(null);
     if (!setup) {
-      setErrorBanner("Apply Monthly Setup first.");
+      setErrorBanner(t("solver.errSetupSolve"));
       return;
     }
     const nameTrimmed = purchaseName.trim();
     if (!nameTrimmed) {
-      setErrorBanner("Purchase name is required.");
+      setErrorBanner(t("solver.errNameRequired"));
       return;
     }
     const amountRes = normaliseMoney(purchaseAmount);
     if (!amountRes.ok || amountRes.value <= 0) {
-      setErrorBanner("Enter a valid positive purchase amount in RM.");
+      setErrorBanner(t("solver.errAmountRequired"));
       return;
     }
 
@@ -150,7 +154,7 @@ export function ConstraintSolverPanel({
       if (raw.trim()) {
         const parsed = normaliseMoney(raw);
         if (!parsed.ok) {
-          setErrorBanner(`Invalid ${term}-month interest amount.`);
+          setErrorBanner(t("solver.errInvalidInterest", [term]));
           return;
         }
         interestByTermSen[term] = parsed.value;
@@ -173,11 +177,10 @@ export function ConstraintSolverPanel({
     <Card radius="xl" className="space-y-4">
       <div>
         <h2 className="text-lg font-bold text-[var(--sm-ink)]">
-          Constrained Option Search
+          {t("solver.title")}
         </h2>
         <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
-          Confirm parsed constraint chips before searching cash and 3/6/12-month
-          instalment options across the 12-month window.
+          {t("solver.subtitle")}
         </p>
       </div>
 
@@ -187,7 +190,7 @@ export function ConstraintSolverPanel({
             htmlFor="solve-name"
             className="block text-xs font-semibold text-[var(--sm-ink)]"
           >
-            Purchase Name
+            {t("solver.purchaseNameLabel")}
           </label>
           <input
             id="solve-name"
@@ -202,7 +205,7 @@ export function ConstraintSolverPanel({
             htmlFor="solve-amount"
             className="block text-xs font-semibold text-[var(--sm-ink)]"
           >
-            Purchase Amount (RM)
+            {t("solver.purchaseAmountLabel")}
           </label>
           <input
             id="solve-amount"
@@ -220,7 +223,7 @@ export function ConstraintSolverPanel({
             htmlFor="solve-int-3"
             className="block text-xs font-medium text-[var(--sm-ink-muted)]"
           >
-            3-mo Total Interest (RM, optional)
+            {t("solver.int3Label")}
           </label>
           <input
             id="solve-int-3"
@@ -236,7 +239,7 @@ export function ConstraintSolverPanel({
             htmlFor="solve-int-6"
             className="block text-xs font-medium text-[var(--sm-ink-muted)]"
           >
-            6-mo Total Interest (RM, optional)
+            {t("solver.int6Label")}
           </label>
           <input
             id="solve-int-6"
@@ -252,7 +255,7 @@ export function ConstraintSolverPanel({
             htmlFor="solve-int-12"
             className="block text-xs font-medium text-[var(--sm-ink-muted)]"
           >
-            12-mo Total Interest (RM, optional)
+            {t("solver.int12Label")}
           </label>
           <input
             id="solve-int-12"
@@ -268,10 +271,10 @@ export function ConstraintSolverPanel({
       <div className="flex flex-wrap gap-2.5">
         <input
           type="text"
-          aria-label="Natural language constraints"
+          aria-label={t("solver.constraintsAria")}
           value={constraintInput}
           onChange={(e) => setConstraintInput(e.target.value)}
-          placeholder="e.g. no new instalments, keep RM200 spare, keep March under RM3,400"
+          placeholder={t("solver.constraintsPlaceholder")}
           className="sm-input min-w-0 flex-1 basis-60"
         />
         <VoiceInputButton
@@ -286,10 +289,10 @@ export function ConstraintSolverPanel({
           disabled={busy}
           onClick={handleParseConstraints}
         >
-          {busy ? "Parsing..." : "Parse Constraints"}
+          {busy ? t("solver.parsingBtn") : t("solver.parseBtn")}
         </Button>
         <Button type="button" variant="primary" compact onClick={handleSolve}>
-          Confirm &amp; Solve
+          {t("solver.solveBtn")}
         </Button>
       </div>
 
@@ -306,10 +309,10 @@ export function ConstraintSolverPanel({
               key={`${c.type}-${idx}`}
               className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] pl-3 pr-1.5 text-xs font-semibold text-[var(--sm-accent-soft-ink)]"
             >
-              <span>{formatConstraintChip(c, bufferSen)}</span>
+              <span>{formatConstraintChip(c, bufferSen, t)}</span>
               <button
                 type="button"
-                aria-label="Remove constraint"
+                aria-label={t("solver.removeConstraintAria")}
                 onClick={() =>
                   setConstraints((prev) => prev.filter((_, i) => i !== idx))
                 }
@@ -324,7 +327,7 @@ export function ConstraintSolverPanel({
 
       {notUnderstood.length > 0 && (
         <Notice tone="warning">
-          <span className="font-bold">Not understood (not applied): </span>
+          <span className="font-bold">{t("solver.notUnderstoodLabel")} </span>
           <span>{notUnderstood.join("; ")}</span>
         </Notice>
       )}
@@ -335,29 +338,32 @@ export function ConstraintSolverPanel({
         <div className="space-y-3 border-t border-[var(--sm-border)] pt-4">
           {result.assumesZeroInterest && (
             <p className="text-xs font-medium text-[var(--sm-ink-muted)]">
-              Assumes 0% interest (no instalment interest provided).
+              {t("solver.assumesZeroInt")}
             </p>
           )}
           {result.baselineRedMonths.length > 0 && (
             <Notice tone="warning">
-              Existing schedule already has red month(s) outside this purchase:{" "}
-              {result.baselineRedMonths.join(", ")}.
+              {t("solver.baselineRedWarning", [
+                result.baselineRedMonths.join(", "),
+              ])}
             </Notice>
           )}
           {result.options.length === 0 ? (
-            <Notice tone="info">
-              No feasible option satisfies all confirmed constraints without a
-              red affected month.
-            </Notice>
+            <Notice tone="info">{t("solver.noFeasible")}</Notice>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {result.options.slice(0, 6).map((opt) => {
                 const label =
                   opt.purchase.method === "cash"
-                    ? `Cash in ${opt.purchase.month}`
-                    : `${opt.purchase.n} months from ${opt.purchase.month}`;
+                    ? t("solver.cashInMonth", [opt.purchase.month])
+                    : t("solver.monthsFrom", [
+                        opt.purchase.n,
+                        opt.purchase.month,
+                      ]);
                 const termBadge =
-                  opt.purchase.method === "cash" ? "Cash" : `${opt.term} mo`;
+                  opt.purchase.method === "cash"
+                    ? t("solver.cashBadge")
+                    : t("solver.monthsShortBadge", [opt.term]);
                 return (
                   <article
                     key={`${opt.purchase.method}-${opt.term}-${opt.purchase.month}`}
@@ -369,12 +375,12 @@ export function ConstraintSolverPanel({
                           {termBadge}
                         </span>
                         <span className="sm-num font-semibold text-[var(--sm-green-ink)]">
-                          Feasible
+                          {t("solver.feasible")}
                         </span>
                       </div>
                       <p className="font-bold text-[var(--sm-ink)]">{label}</p>
                       <p className="sm-num text-[var(--sm-ink-muted)]">
-                        Total cost: {formatSenToRM(opt.totalCostSen)}
+                        {t("solver.totalCost", [formatSenToRM(opt.totalCostSen)])}
                       </p>
                     </div>
                     <Button
@@ -389,7 +395,7 @@ export function ConstraintSolverPanel({
                         })
                       }
                     >
-                      Preview
+                      {t("solver.previewBtn")}
                     </Button>
                   </article>
                 );

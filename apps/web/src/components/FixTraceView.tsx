@@ -1,5 +1,6 @@
 import type { FixRedMonthResult, VerifiedFix } from "@safemonth/ai";
 import { formatSenToRM } from "../format";
+import { useT } from "../i18n";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { Button, Card, Mascot, Notice } from "./ui";
 
@@ -9,6 +10,7 @@ interface FixTraceViewProps {
 }
 
 export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
+  const t = useT();
   const hasVerified = result.verifiedFixes.length > 0;
 
   return (
@@ -18,7 +20,7 @@ export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
           {hasVerified && <Mascot mood="cheering" size={38} />}
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-bold text-[var(--sm-ink)]">
-              Reasoning Trace
+              {t("fixTrace.title")}
             </h3>
             <ProvenanceBadge provenance={result.provenance} />
           </div>
@@ -34,8 +36,8 @@ export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
             />
           </svg>
           {result.usedFallbackTemplate
-            ? "Verified engine template • Checked by the engine"
-            : "Verified against core • Checked by the engine"}
+            ? t("fixTrace.verifiedTemplate")
+            : t("fixTrace.verifiedCore")}
         </span>
       </div>
 
@@ -45,12 +47,11 @@ export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
 
       <div>
         <h4 className="text-xs font-bold uppercase tracking-wide text-[var(--sm-green-ink)]">
-          Verified Fixes
+          {t("fixTrace.verifiedFixes")}
         </h4>
         {result.verifiedFixes.length === 0 ? (
           <Notice tone="warning" className="mt-2">
-            No verified fix removes all red months without creating a new red
-            month.
+            {t("fixTrace.noVerifiedFix")}
           </Notice>
         ) : (
           <ul className="mt-2 space-y-2">
@@ -72,11 +73,13 @@ export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
                         {fix.label}
                       </span>
                       <span className="rounded-full border border-[var(--sm-green-border)] bg-[var(--sm-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sm-green-ink)]">
-                        checked by the engine
+                        {t("fixTrace.checkedByEngineChip")}
                       </span>
                     </div>
                     <span className="sm-num mt-0.5 block text-[var(--sm-green-ink)]">
-                      Total commitments: {formatSenToRM(fix.schedule.totalCostSen)}
+                      {t("fixTrace.totalCommitments", [
+                        formatSenToRM(fix.schedule.totalCostSen),
+                      ])}
                     </span>
                   </div>
                 </div>
@@ -86,7 +89,7 @@ export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
                   compact
                   onClick={() => onPreviewFix(fix)}
                 >
-                  Apply Fix
+                  {t("fixTrace.applyFix")}
                 </Button>
               </li>
             ))}
@@ -97,7 +100,7 @@ export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
       {result.rejectedCandidates.length > 0 && (
         <div>
           <h4 className="text-xs font-bold uppercase tracking-wide text-[var(--sm-red-ink)]">
-            Rejected Candidates
+            {t("fixTrace.rejectedCandidates")}
           </h4>
           <ul className="mt-2 space-y-2">
             {result.rejectedCandidates.map((cand) => (

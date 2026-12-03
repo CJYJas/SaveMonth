@@ -2,7 +2,8 @@ import type { ProactiveBriefing } from "@safemonth/core";
 import type { CompletionProvenance } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
 import { formatSenToRM } from "../format";
-import { formatTenthsPct, UI_STRINGS } from "../strings";
+import { useT, type Translator } from "../i18n";
+import { formatTenthsPct } from "../strings";
 import { ProvenanceChain } from "./ProvenanceBadge";
 import { Button, Card } from "./ui";
 
@@ -13,6 +14,8 @@ interface BriefingCardProps {
   narrativeProvenance?: CompletionProvenance;
   onAction: (status: ProactiveBriefing["status"]) => void;
   onDismiss: () => void;
+  onPlanWishlist?: (() => void) | undefined;
+  t?: Translator;
 }
 
 const BRIEFING_CARD_STYLE: Record<
@@ -20,6 +23,8 @@ const BRIEFING_CARD_STYLE: Record<
   {
     toneClass: string;
     badgeClass: string;
+    statusKey: string;
+    ctaKey: string;
   }
 > = {
   shortfall: {
@@ -27,43 +32,51 @@ const BRIEFING_CARD_STYLE: Record<
       "border-[var(--sm-red-border)] bg-[var(--sm-red-bg)]/55",
     badgeClass:
       "border-[var(--sm-red-border)] bg-[var(--sm-red-bg)] text-[var(--sm-red-ink)]",
+    statusKey: "common.statusShortfall",
+    ctaKey: "briefing.ctaShortfall",
   },
   tight: {
     toneClass:
       "border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)]/55",
     badgeClass:
       "border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] text-[var(--sm-amber-ink)]",
+    statusKey: "common.statusTight",
+    ctaKey: "briefing.ctaTight",
   },
   clear: {
     toneClass:
       "border-[var(--sm-green-border)] bg-[var(--sm-green-bg)]/50",
     badgeClass:
       "border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] text-[var(--sm-green-ink)]",
+    statusKey: "common.statusClear",
+    ctaKey: "briefing.ctaClear",
   },
   empty: {
     toneClass:
       "border-[var(--sm-border)] bg-[var(--sm-surface)]",
     badgeClass:
       "border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] text-[var(--sm-ink-muted)]",
+    statusKey: "common.statusReady",
+    ctaKey: "briefing.ctaEmpty",
   },
 };
 
-function buildHeadline(briefing: ProactiveBriefing): string {
+function buildHeadline(briefing: ProactiveBriefing, t: Translator): string {
   switch (briefing.status) {
     case "shortfall":
-      return UI_STRINGS.briefing.headlines.shortfall(
+      return t("briefing.headlineShortfall", [
         briefing.redMonths.length,
         briefing.tightest?.month ?? briefing.redMonths[0] ?? "",
-      );
+      ]);
     case "tight":
-      return UI_STRINGS.briefing.headlines.tight(
+      return t("briefing.headlineTight", [
         briefing.amberMonths.length,
         briefing.tightest?.month ?? briefing.amberMonths[0] ?? "",
-      );
+      ]);
     case "clear":
-      return UI_STRINGS.briefing.headlines.clear(briefing.instalmentFreeFrom);
+      return t("briefing.headlineClear", [briefing.instalmentFreeFrom]);
     case "empty":
-      return UI_STRINGS.briefing.headlines.empty();
+      return t("briefing.headlineEmpty");
   }
 }
 
@@ -79,18 +92,24 @@ export function BriefingCard({
   narrativeProvenance,
   onAction,
   onDismiss,
+  onPlanWishlist,
+  t: tProp,
 }: BriefingCardProps) {
+  const t = useT(tProp);
   const style = BRIEFING_CARD_STYLE[briefing.status];
-  const statusLabel = UI_STRINGS.briefing.statusBadges[briefing.status];
-  const ctaLabel = UI_STRINGS.briefing.ctaLabels[briefing.status];
-  const headline = buildHeadline(briefing);
+  const statusLabel = t(style.statusKey);
+  const ctaLabel = t(style.ctaKey);
+  const headline = buildHeadline(briefing, t);
+  const showWishlistCta =
+    Boolean(onPlanWishlist) &&
+    (briefing.status === "clear" || briefing.status === "tight");
 
   return (
     <Card
       radius="xl"
       padding="sm"
       className={`sm-fade-up space-y-3 border ${style.toneClass}`}
-      aria-label="Proactive cash-flow briefing"
+      aria-label={t("briefing.ariaLabel")}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -101,8 +120,8 @@ export function BriefingCard({
           </span>
           {mode === "sample" && (
             <span className="inline-flex items-center rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-accent-soft-ink)]">
-              {UI_STRINGS.briefing.samplePersonaLabel} ·{" "}
-              {UI_STRINGS.briefing.sampleModeBadge}
+              {t("briefing.samplePersonaLabel")} ·{" "}
+              {t("briefing.sampleModeBadge")}
             </span>
           )}
           <ProvenanceChain
@@ -116,7 +135,7 @@ export function BriefingCard({
           onClick={onDismiss}
           className="min-h-[36px] rounded-lg px-2 py-1 text-xs font-semibold text-[var(--sm-ink-muted)] hover:bg-[var(--sm-surface-soft)] hover:text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)]"
         >
-          {UI_STRINGS.briefing.dismissLabel}
+          {t("briefing.dismissLabel")}
         </button>
       </div>
 
@@ -133,34 +152,47 @@ export function BriefingCard({
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--sm-ink-muted)]">
               {briefing.peakStack && (
                 <span className="sm-num">
-                  {UI_STRINGS.briefing.peakStackLine(
+                  {t("briefing.peakStackLine", [
                     briefing.peakStack.month,
                     briefing.peakStack.planIds.length,
                     formatSenToRM(briefing.peakStack.plansOutflowSen),
                     formatTenthsPct(briefing.peakStack.incomeShareTenthsPct),
-                  )}
+                  ])}
                 </span>
               )}
               {briefing.instalmentFreeFrom && (
                 <span className="sm-num font-medium text-[var(--sm-ink)]">
-                  {UI_STRINGS.briefing.instalmentFreeLine(
+                  {t("briefing.instalmentFreeLine", [
                     briefing.instalmentFreeFrom,
-                  )}
+                  ])}
                 </span>
               )}
             </div>
           )}
         </div>
 
-        <Button
-          type="button"
-          variant="primary"
-          compact
-          onClick={() => onAction(briefing.status)}
-          className="shrink-0"
-        >
-          {ctaLabel}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {showWishlistCta && (
+            <Button
+              type="button"
+              variant="secondary"
+              compact
+              onClick={onPlanWishlist}
+              className="shrink-0"
+            >
+              {t("briefing.wishlistCta")}
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="primary"
+            compact
+            onClick={() => onAction(briefing.status)}
+            className="shrink-0"
+          >
+            {ctaLabel}
+          </Button>
+        </div>
       </div>
     </Card>
   );

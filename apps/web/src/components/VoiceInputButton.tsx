@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { CompletionProvenance } from "@safemonth/ai";
+import { useT } from "../i18n";
 import {
   createSpeechRecognitionSession,
   isWebSpeechSupported,
@@ -39,6 +40,7 @@ async function recordAudioClip(
   onError: (msg: string) => void,
   onDone: () => void,
   recorderRef: React.MutableRefObject<MediaRecorder | null>,
+  messages: { recordFailed: string; micUnavailable: string },
 ): Promise<void> {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -50,7 +52,7 @@ async function recordAudioClip(
     };
     recorder.onerror = () => {
       for (const t of stream.getTracks()) t.stop();
-      onError("Audio recording failed. Please type your query instead.");
+      onError(messages.recordFailed);
       onDone();
     };
     recorder.onstop = () => {
@@ -61,9 +63,36 @@ async function recordAudioClip(
     };
     recorder.start();
   } catch {
-    onError("Microphone unavailable. Please type your query instead.");
+    onError(messages.micUnavailable);
     onDone();
   }
+}
+
+function MicIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="h-4 w-4 shrink-0"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect
+        x="5.5"
+        y="1.8"
+        width="5"
+        height="8.2"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M3.2 7.5a4.8 4.8 0 0 0 9.6 0M8 12.3V14.5M5.8 14.5h4.4"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
 }
 
 /**
@@ -82,6 +111,7 @@ export function VoiceInputButton({
   onTranscribeAudio,
   mediaRecorderSupportedCheck = defaultMediaRecorderSupported,
 }: VoiceInputButtonProps) {
+  const t = useT();
   const speechSupported = isSupportedCheck();
   const asrSupported =
     Boolean(onTranscribeAudio) && mediaRecorderSupportedCheck();
@@ -151,9 +181,7 @@ export function VoiceInputButton({
             onTranscript(out.text.trim(), out.provenance);
           }
         } catch {
-          setVoiceError(
-            "Audio transcription failed. Please type your query instead.",
-          );
+          setVoiceError(t("voice.transcribeFailed"));
         }
       },
       (msg) => setVoiceError(msg),
@@ -163,35 +191,12 @@ export function VoiceInputButton({
         onStateChange?.("idle");
       },
       recorderRef,
+      {
+        recordFailed: t("voice.recordFailed"),
+        micUnavailable: t("voice.micUnavailable"),
+      },
     );
   }
-
-function MicIcon() {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      className="h-4 w-4 shrink-0"
-      fill="none"
-      aria-hidden="true"
-    >
-      <rect
-        x="5.5"
-        y="1.8"
-        width="5"
-        height="8.2"
-        rx="2.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M3.2 7.5a4.8 4.8 0 0 0 9.6 0M8 12.3V14.5M5.8 14.5h4.4"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
   return (
     <div className="inline-flex flex-wrap items-center gap-2">
@@ -199,8 +204,10 @@ function MicIcon() {
         <button
           type="button"
           disabled={disabled || asrBusy}
-          title="Push-to-talk voice input (English / Bahasa Malaysia)"
-          aria-label={listening ? "Stop voice input" : "Start voice input"}
+          title={t("voice.pttTitle")}
+          aria-label={
+            listening ? t("voice.stopVoiceAria") : t("voice.startVoiceAria")
+          }
           onClick={handleWebSpeechToggle}
           className={`sm-press inline-flex min-h-[44px] items-center gap-2 rounded-xl border font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)] disabled:opacity-50 ${
             prominent ? "px-4 py-2 text-sm shadow-xs" : "px-3.5 py-2 text-xs"
@@ -211,7 +218,9 @@ function MicIcon() {
           }`}
         >
           <MicIcon />
-          <span>{listening ? "Stop Listening" : "Voice Input"}</span>
+          <span>
+            {listening ? t("voice.stopListening") : t("voice.voiceInput")}
+          </span>
         </button>
       )}
       {asrSupported && (
@@ -228,10 +237,10 @@ function MicIcon() {
           <MicIcon />
           <span>
             {asrBusy
-              ? "Transcribing..."
+              ? t("voice.transcribing")
               : recordingAsr
-                ? "Stop & Transcribe (ILMU)"
-                : "Record ILMU ASR"}
+                ? t("voice.stopTranscribeIlmu")
+                : t("voice.recordIlmuAsr")}
           </span>
         </button>
       )}

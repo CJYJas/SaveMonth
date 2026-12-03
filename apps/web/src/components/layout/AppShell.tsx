@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import type { AppMode } from "../../auth/AuthControls";
 import type { ThemeMode } from "../../theme";
+import type { AppLanguage } from "../../i18n/config";
+import type { Translator } from "../../i18n";
+import { LanguageSwitcher } from "../LanguageSwitcher";
 import { Mascot } from "../ui";
 
 export type AppTab =
@@ -8,6 +11,7 @@ export type AppTab =
   | "overview"
   | "plans"
   | "advisor"
+  | "wishlist"
   | "behind"
   | "settings";
 export type ProxyReachability =
@@ -19,9 +23,9 @@ export type ProxyReachability =
 interface NavItem {
   id: AppTab;
   route: string;
-  label: string;
-  mobileLabel: string;
-  description: string;
+  labelKey: string;
+  mobileLabelKey: string;
+  descriptionKey: string;
   secondary?: boolean;
 }
 
@@ -29,45 +33,52 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     id: "home",
     route: "/app",
-    label: "Add & check",
-    mobileLabel: "Home",
-    description: "Speak, scan & check",
+    labelKey: "nav.homeFull",
+    mobileLabelKey: "nav.home",
+    descriptionKey: "nav.homeDesc",
   },
   {
     id: "overview",
     route: "/app/overview",
-    label: "Overview",
-    mobileLabel: "Overview",
-    description: "12-month health",
+    labelKey: "nav.overview",
+    mobileLabelKey: "nav.overview",
+    descriptionKey: "nav.overviewDesc",
   },
   {
     id: "plans",
     route: "/app/plans",
-    label: "Plans",
-    mobileLabel: "Plans",
-    description: "Scan & active BNPL",
+    labelKey: "nav.plans",
+    mobileLabelKey: "nav.plans",
+    descriptionKey: "nav.plansDesc",
   },
   {
     id: "advisor",
     route: "/app/advisor",
-    label: "Ask AI",
-    mobileLabel: "Ask AI",
-    description: "What-if & solver",
+    labelKey: "nav.advisor",
+    mobileLabelKey: "nav.advisor",
+    descriptionKey: "nav.advisorDesc",
+  },
+  {
+    id: "wishlist",
+    route: "/app/wishlist",
+    labelKey: "nav.wishlist",
+    mobileLabelKey: "nav.wishlist",
+    descriptionKey: "nav.wishlistDesc",
   },
   {
     id: "behind",
     route: "/app/behind",
-    label: "I'm Behind",
-    mobileLabel: "Behind",
-    description: "Catch-up planner",
+    labelKey: "nav.behindFull",
+    mobileLabelKey: "nav.behind",
+    descriptionKey: "nav.behindDesc",
     secondary: true,
   },
   {
     id: "settings",
     route: "/app/settings",
-    label: "Settings",
-    mobileLabel: "Settings",
-    description: "Setup & storage",
+    labelKey: "nav.settings",
+    mobileLabelKey: "nav.settings",
+    descriptionKey: "nav.settingsDesc",
   },
 ];
 
@@ -127,6 +138,18 @@ function NavIcon({ tab }: { tab: AppTab }) {
           <circle cx="12" cy="8.2" r="0.9" fill="currentColor" />
         </svg>
       );
+    case "wishlist":
+      return (
+        <svg viewBox="0 0 20 20" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
+          <path
+            d="M4.5 5.5h11M4.5 10h8M4.5 14.5h6M14.5 11.5l1.5 1.5 2.5-3"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
     case "behind":
       return (
         <svg viewBox="0 0 20 20" className="h-5 w-5 shrink-0" fill="none" aria-hidden="true">
@@ -157,9 +180,7 @@ function NavIcon({ tab }: { tab: AppTab }) {
 
 function ThemeIcon({ theme }: { theme: ThemeMode }) {
   if (theme === "dark") {
-    const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
-
-  return (
+    return (
       <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" aria-hidden="true">
         <circle cx="10" cy="10" r="3.6" stroke="currentColor" strokeWidth="1.7" />
         <path
@@ -171,7 +192,6 @@ function ThemeIcon({ theme }: { theme: ThemeMode }) {
       </svg>
     );
   }
-  const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
 
   return (
     <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" aria-hidden="true">
@@ -188,38 +208,38 @@ function ThemeIcon({ theme }: { theme: ThemeMode }) {
 function HeaderStatusPill({
   mode,
   proxyStatus,
+  t,
 }: {
   mode: AppMode;
   proxyStatus: ProxyReachability;
+  t: Translator;
 }) {
   if (mode === "sample") {
-    const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
-
-  return (
+    return (
       <span
         className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-accent-soft-ink)] sm:px-2.5 sm:py-1"
-        title="Offline Sample Mode: no login or network calls"
+        title={t("header.sampleTitle")}
       >
         <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--sm-accent)]" />
-        <span className="sm:hidden">Sample</span>
-        <span className="hidden sm:inline">Sample · Offline</span>
+        <span className="sm:hidden">{t("header.sampleBadge")}</span>
+        <span className="hidden sm:inline">{t("header.sampleDesktop")}</span>
       </span>
     );
   }
 
   const shortLabel =
     proxyStatus === "connected"
-      ? "Live · OK"
+      ? t("header.liveOkShort")
       : proxyStatus === "checking"
-        ? "Live · ..."
-        : "Live · Off";
+        ? t("header.liveCheckingShort")
+        : t("header.liveOffShort");
 
   const label =
     proxyStatus === "connected"
-      ? "Live · /api/llm ready"
+      ? t("header.liveOkLong")
       : proxyStatus === "checking"
-        ? "Live · Checking /api/llm"
-        : "Live · /api/llm unreachable";
+        ? t("header.liveCheckingLong")
+        : t("header.liveOffLong");
 
   const tone =
     proxyStatus === "connected"
@@ -234,8 +254,6 @@ function HeaderStatusPill({
       : proxyStatus === "checking"
         ? "bg-[var(--sm-ink-subtle)]"
         : "bg-[var(--sm-red-ink)]";
-
-  const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
 
   return (
     <span
@@ -259,6 +277,9 @@ interface AppShellProps {
   headerAuth: ReactNode;
   sidebarFooter?: ReactNode;
   badges?: Partial<Record<AppTab, string>>;
+  language: AppLanguage;
+  onLanguageChange: (lang: AppLanguage) => void;
+  t: Translator;
   children: ReactNode;
 }
 
@@ -278,44 +299,54 @@ export function AppShell({
   headerAuth,
   sidebarFooter,
   badges,
+  language,
+  onLanguageChange,
+  t,
   children,
 }: AppShellProps) {
   const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
+  const themeTooltip =
+    theme === "dark" ? t("header.switchToDay") : t("header.switchToNight");
 
   return (
-    <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
+    <div className="min-h-screen overflow-x-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur">
-        <div className="mx-auto flex min-h-16 w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex min-h-16 w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Mascot mood="happy" size={38} />
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-extrabold tracking-tight text-[var(--text-primary)] sm:text-xl">
-                  SafeMonth
+                  {t("common.appName")}
                 </h1>
-                <HeaderStatusPill mode={mode} proxyStatus={proxyStatus} />
+                <HeaderStatusPill
+                  mode={mode}
+                  proxyStatus={proxyStatus}
+                  t={t}
+                />
               </div>
               <p className="hidden text-xs text-[var(--text-secondary)] sm:block">
-                Plans stay on your device. Every figure is verified by code.
+                {t("header.tagline")}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5 sm:gap-2">
+            <LanguageSwitcher
+              language={language}
+              onLanguageChange={onLanguageChange}
+              t={t}
+            />
             <button
               type="button"
               onClick={onToggleTheme}
-              aria-label={
-                theme === "dark" ? "Switch to Day theme" : "Switch to Night theme"
-              }
-              title={
-                theme === "dark" ? "Switch to Day theme" : "Switch to Night theme"
-              }
+              aria-label={themeTooltip}
+              title={themeTooltip}
               className="sm-press inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--sm-border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--sm-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
               <ThemeIcon theme={theme} />
               <span className="hidden lg:inline">
-                {theme === "dark" ? "Day" : "Night"}
+                {theme === "dark" ? t("header.dayLabel") : t("header.nightLabel")}
               </span>
             </button>
 
@@ -326,7 +357,7 @@ export function AppShell({
 
       <div className="mx-auto flex w-full max-w-7xl gap-6 px-4 py-5 sm:px-6 md:py-7 lg:px-8">
         <aside
-          aria-label="Primary navigation"
+          aria-label={t("nav.primaryAria")}
           className="hidden w-56 shrink-0 flex-col justify-between gap-4 md:flex lg:w-60"
         >
           <div className="sticky top-22 space-y-4">
@@ -334,9 +365,7 @@ export function AppShell({
               {primaryNav.map((item) => {
                 const isActive = activeTab === item.id;
                 const badge = badges?.[item.id];
-                const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
-
-  return (
+                return (
                   <button
                     key={item.id}
                     type="button"
@@ -348,13 +377,13 @@ export function AppShell({
                         : "text-[var(--text-primary)] hover:bg-[var(--sm-surface-soft)]"
                     }`}
                   >
-                    <span className="flex items-center gap-2.5">
+                    <span className="flex min-w-0 items-center gap-2.5">
                       <NavIcon tab={item.id} />
-                      <span>{item.label}</span>
+                      <span className="truncate">{t(item.labelKey)}</span>
                     </span>
                     {badge && (
                       <span
-                        className={`sm-num rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        className={`sm-num shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
                           isActive
                             ? "bg-[var(--sm-accent-ink)]/15 text-[var(--sm-accent-ink)]"
                             : "bg-[var(--sm-surface-soft)] text-[var(--text-secondary)]"
@@ -376,28 +405,28 @@ export function AppShell({
       </div>
 
       <nav
-        aria-label="Mobile navigation"
+        aria-label={t("nav.mobileAria")}
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
-        <div className="grid h-16 grid-cols-5 items-center px-1">
+        <div className="grid h-16 grid-cols-6 items-center px-1">
           {primaryNav.map((item) => {
             const isActive = activeTab === item.id;
-            const primaryNav = NAV_ITEMS.filter((item) => !item.secondary);
-
-  return (
+            return (
               <button
                 key={item.id}
                 type="button"
                 aria-current={isActive ? "page" : undefined}
                 onClick={() => onTabChange(item.id)}
-                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-[10px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] sm:text-[11px] ${
+                className={`flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-[10px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] sm:text-[11px] ${
                   isActive
                     ? "text-[var(--accent-primary)]"
                     : "text-[var(--text-secondary)]"
                 }`}
               >
                 <NavIcon tab={item.id} />
-                <span className="truncate">{item.mobileLabel}</span>
+                <span className="w-full truncate text-center">
+                  {t(item.mobileLabelKey)}
+                </span>
               </button>
             );
           })}

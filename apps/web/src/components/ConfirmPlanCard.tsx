@@ -6,8 +6,6 @@ import type {
   PlanDraft,
   ReaderFieldKey,
 } from "@safemonth/ai";
-import { ProvenanceBadge } from "./ProvenanceBadge";
-import { Button, Card, Notice } from "./ui";
 import {
   acceptFlaggedField,
   canConfirmPlan,
@@ -18,6 +16,9 @@ import {
   updateConfirmField,
 } from "../confirmState";
 import { formatSenToRM } from "../format";
+import { useT, type Translator } from "../i18n";
+import { ProvenanceBadge } from "./ProvenanceBadge";
+import { Button, Card, Notice } from "./ui";
 
 interface ConfirmPlanCardProps {
   draft: PlanDraft;
@@ -27,33 +28,38 @@ interface ConfirmPlanCardProps {
   nextId: string;
   onConfirm: (plan: Plan) => void;
   onCancelToManual: () => void;
+  t?: Translator | undefined;
 }
 
-const EDITABLE_FIELD_META: ReadonlyArray<{
+const EDITABLE_FIELD_KEYS: ReadonlyArray<{
   key: EditablePlanField;
-  label: string;
-  placeholder: string;
+  labelKey: string;
+  placeholderKey: string;
 }> = [
-  { key: "name", label: "Plan Name", placeholder: "e.g. Phone BNPL" },
+  {
+    key: "name",
+    labelKey: "planForm.nameLabel",
+    placeholderKey: "confirmCard.placeName",
+  },
   {
     key: "monthlyAmount",
-    label: "Monthly Amount (RM)",
-    placeholder: "e.g. 500.00",
+    labelKey: "planForm.monthlyLabel",
+    placeholderKey: "confirmCard.placeMonthly",
   },
   {
     key: "remainingInstalments",
-    label: "Remaining Instalments",
-    placeholder: "e.g. 6",
+    labelKey: "planForm.remainingLabel",
+    placeholderKey: "confirmCard.placeRemaining",
   },
   {
     key: "firstDueMonth",
-    label: "First Due Month",
-    placeholder: "e.g. 2026-12",
+    labelKey: "planForm.firstDueLabel",
+    placeholderKey: "confirmCard.placeFirstDue",
   },
 ];
 
-function formatConfidence(conf: FieldConfidence): string {
-  if (conf === "uncalibrated") return "uncalibrated";
+function formatConfidence(conf: FieldConfidence, uncalibratedText: string): string {
+  if (conf === "uncalibrated") return uncalibratedText;
   return `${Math.round(conf * 100)}%`;
 }
 
@@ -65,7 +71,9 @@ export function ConfirmPlanCard({
   nextId,
   onConfirm,
   onCancelToManual,
+  t: tProp,
 }: ConfirmPlanCardProps) {
+  const t = useT(tProp);
   const [state, setState] = useState(() => createConfirmState(draft));
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<
@@ -80,31 +88,31 @@ export function ConfirmPlanCard({
   if (draft.flaggedFields.includes("totalAmount")) {
     optionalFlagged.push({
       key: "totalAmount",
-      label: "Total Amount",
+      label: t("confirmCard.totalAmountLabel"),
       value:
         draft.values.totalAmountSen !== null
           ? formatSenToRM(draft.values.totalAmountSen)
-          : "Not detected",
+          : t("confirmCard.notDetected"),
     });
   }
   if (draft.flaggedFields.includes("totalInstalments")) {
     optionalFlagged.push({
       key: "totalInstalments",
-      label: "Total Instalments",
+      label: t("confirmCard.totalInstalmentsLabel"),
       value:
         draft.values.totalInstalments !== null
           ? String(draft.values.totalInstalments)
-          : "Not detected",
+          : t("confirmCard.notDetected"),
     });
   }
   if (draft.flaggedFields.includes("outstandingAmount")) {
     optionalFlagged.push({
       key: "outstandingAmount",
-      label: "Outstanding Amount",
+      label: t("confirmCard.outstandingLabel"),
       value:
         draft.values.outstandingAmountSen !== null
           ? formatSenToRM(draft.values.outstandingAmountSen)
-          : "Not detected",
+          : t("confirmCard.notDetected"),
     });
   }
 
@@ -125,31 +133,31 @@ export function ConfirmPlanCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-bold text-[var(--sm-ink)]">
-            Confirm Extracted Plan
+            {t("confirmCard.title")}
           </h3>
           <ProvenanceBadge provenance={provenance} />
         </div>
-        <span className="text-xs text-[var(--sm-ink-muted)]">
-          Every extracted plan requires explicit confirmation before entering
-          your schedule.
-        </span>
       </div>
+
+      <Notice tone="warning">{t("sensitive.confirmCardWarning")}</Notice>
 
       {draft.arithmeticErrors.length > 0 && (
         <Notice tone="error">
-          Arithmetic mismatch detected: {draft.arithmeticErrors.join("; ")}.
+          {t("confirmCard.arithmeticMismatch", [
+            draft.arithmeticErrors.join("; "),
+          ])}
         </Notice>
       )}
 
       <div className="grid gap-5 md:grid-cols-2">
         <div className="rounded-2xl border border-[var(--sm-border)] bg-[var(--sm-surface)] p-4">
           <h4 className="text-sm font-bold text-[var(--sm-ink)]">
-            Original Input
+            {t("confirmCard.originalInput")}
           </h4>
           {originalImageUrl && (
             <img
               src={originalImageUrl}
-              alt="Uploaded plan screenshot"
+              alt={t("confirmCard.screenshotAlt")}
               className="mt-3 max-h-64 w-full rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] object-contain"
             />
           )}
@@ -160,11 +168,11 @@ export function ConfirmPlanCard({
           )}
           <div className="mt-3 space-y-1 text-xs text-[var(--sm-ink-muted)]">
             <p className="font-semibold text-[var(--sm-ink)]">
-              Source snippets read:
+              {t("confirmCard.sourceSnippets")}
             </p>
-            {EDITABLE_FIELD_META.map(({ key, label }) => (
+            {EDITABLE_FIELD_KEYS.map(({ key, labelKey }) => (
               <div key={key}>
-                <span className="font-medium">{label}: </span>
+                <span className="font-medium">{t(labelKey)}: </span>
                 <span>{draft.sourceTexts[key] || "—"}</span>
               </div>
             ))}
@@ -173,10 +181,11 @@ export function ConfirmPlanCard({
 
         <div className="space-y-3">
           <h4 className="text-sm font-bold text-[var(--sm-ink)]">
-            Extracted Values
+            {t("confirmCard.extractedValues")}
           </h4>
 
-          {EDITABLE_FIELD_META.map(({ key, label, placeholder }) => {
+          {EDITABLE_FIELD_KEYS.map(({ key, labelKey, placeholderKey }) => {
+            const label = t(labelKey);
             const isFlagged = state.flaggedFields.has(key);
             const isResolved =
               state.editedFields.has(key) || state.acceptedFields.has(key);
@@ -201,11 +210,16 @@ export function ConfirmPlanCard({
                   </label>
                   <div className="flex items-center gap-2">
                     <span className="sm-num text-xs text-[var(--sm-ink-muted)]">
-                      Confidence: {formatConfidence(confidence)}
+                      {t("confirmCard.confidenceLabel", [
+                        formatConfidence(
+                          confidence,
+                          t("confirmCard.uncalibrated"),
+                        ),
+                      ])}
                     </span>
                     {isFlagged && (
                       <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
-                        Flagged
+                        {t("confirmCard.flaggedBadge")}
                       </span>
                     )}
                   </div>
@@ -215,7 +229,7 @@ export function ConfirmPlanCard({
                   id={`confirm-${key}`}
                   type="text"
                   value={state.fields[key]}
-                  placeholder={placeholder}
+                  placeholder={t(placeholderKey)}
                   onChange={(e) => {
                     setState((prev) =>
                       updateConfirmField(prev, key, e.target.value),
@@ -227,7 +241,7 @@ export function ConfirmPlanCard({
 
                 {assumptions && assumptions.length > 0 && (
                   <p className="mt-1.5 text-xs font-medium text-[var(--sm-amber-ink)]">
-                    Assumption: {assumptions.join(", ")}
+                    {t("confirmCard.assumptionLabel", [assumptions.join(", ")])}
                   </p>
                 )}
 
@@ -249,7 +263,7 @@ export function ConfirmPlanCard({
                         )
                       }
                     />
-                    Accept flagged value as shown
+                    {t("confirmCard.acceptFlagged")}
                   </label>
                 )}
               </div>
@@ -272,7 +286,7 @@ export function ConfirmPlanCard({
                     {label}: {value}
                   </span>
                   <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
-                    Flagged
+                    {t("confirmCard.flaggedBadge")}
                   </span>
                 </div>
                 <label className="mt-2.5 flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl bg-[var(--sm-surface)]/80 px-2.5 py-1.5 text-xs font-medium text-[var(--sm-ink)]">
@@ -286,7 +300,7 @@ export function ConfirmPlanCard({
                       )
                     }
                   />
-                  Acknowledge flagged {label} check
+                  {t("confirmCard.acknowledgeCheck", [label])}
                 </label>
               </div>
             );
@@ -299,12 +313,12 @@ export function ConfirmPlanCard({
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--sm-border)] pt-3">
         <span className="text-xs font-medium text-[var(--sm-ink-muted)]">
           {unresolved.length > 0
-            ? `${unresolved.length} flagged field(s) must be edited or accepted before confirming.`
-            : "Ready to add to your confirmed plans."}
+            ? t("confirmCard.unresolvedWarning", [unresolved.length])
+            : t("confirmCard.readyToAdd")}
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="secondary" compact onClick={onCancelToManual}>
-            Enter Manually Instead
+            {t("confirmCard.enterManuallyInstead")}
           </Button>
           <Button
             type="button"
@@ -313,7 +327,7 @@ export function ConfirmPlanCard({
             disabled={!confirmAllowed}
             onClick={handleConfirm}
           >
-            Confirm &amp; Add Plan
+            {t("confirmCard.confirmAndAdd")}
           </Button>
         </div>
       </div>

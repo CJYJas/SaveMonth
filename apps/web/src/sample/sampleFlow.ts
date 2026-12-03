@@ -1,4 +1,12 @@
-import type { Plan, Purchase, Setup } from "@safemonth/core";
+import {
+  buildSchedule,
+  optimiseWishlist,
+  type Plan,
+  type Purchase,
+  type Setup,
+  type WishlistItem,
+  type WishlistPlanResult,
+} from "@safemonth/core";
 import { createMockProvider, type RoleRouting } from "@safemonth/ai";
 import samplePlans from "../../../../data/sample-plans.json";
 
@@ -557,6 +565,127 @@ export function createSampleMultiScreenshotRouting(): RoleRouting {
       };
     },
   };
+
+  return {
+    reader: { primary: provider, fallback: provider },
+    agent: { primary: provider, fallback: provider },
+    constraints: { primary: provider, fallback: provider },
+    fees: { primary: provider, fallback: provider },
+    drafter: { primary: provider, fallback: provider },
+  };
+}
+
+export const SAMPLE_WISHLIST_PROMPT =
+  "laptop RM3,000, phone RM2,000, trip RM1,500 in June, camera RM1,000 cash in December, laptop is a must";
+
+export const SAMPLE_WISHLIST_ITEMS: readonly WishlistItem[] = [
+  {
+    id: "wish-1",
+    name: "Laptop",
+    amountSen: 300000,
+    required: true,
+    priority: 1,
+  },
+  {
+    id: "wish-2",
+    name: "Phone",
+    amountSen: 200000,
+    priority: 2,
+  },
+  {
+    id: "wish-3",
+    name: "Trip",
+    amountSen: 150000,
+    fixedMonth: "2027-06",
+    earliestMonth: "2027-06",
+    latestMonth: "2027-06",
+    priority: 3,
+  },
+  {
+    id: "wish-4",
+    name: "Camera",
+    amountSen: 100000,
+    fixedMonth: "2026-12",
+    earliestMonth: "2026-12",
+    latestMonth: "2026-12",
+    allowedMethods: ["cash"],
+    priority: 4,
+  },
+];
+
+export const SAMPLE_WISHLIST_PRECOMPUTED: WishlistPlanResult = (() => {
+  const res = optimiseWishlist(
+    SAMPLE_FIXTURE_SETUP,
+    SAMPLE_FIXTURE_PLANS,
+    SAMPLE_WISHLIST_ITEMS,
+    { safetyLevel: "no_red" },
+  );
+  if (res.status === "error") {
+    throw new Error(`Invalid sample wishlist fixture: ${res.message}`);
+  }
+  return res;
+})();
+
+/**
+ * Deterministic offline wishlist parser routing for Sample mode (zero network requests).
+ */
+export function createSampleWishlistRouting(input: string): RoleRouting {
+  const lower = input.toLowerCase();
+  const items: Array<Record<string, { value: string | null; sourceText: string }>> = [];
+  const notUnderstood: string[] = [];
+
+  if (lower.includes("laptop")) {
+    items.push({
+      name: { value: "laptop", sourceText: "laptop" },
+      amount: lower.includes("rm3,000")
+        ? { value: "RM3,000", sourceText: "RM3,000" }
+        : { value: null, sourceText: "" },
+      required: lower.includes("must")
+        ? { value: "true", sourceText: "laptop is a must" }
+        : { value: null, sourceText: "" },
+    });
+  }
+  if (lower.includes("phone")) {
+    items.push({
+      name: { value: "phone", sourceText: "phone" },
+      amount: lower.includes("rm2,000")
+        ? { value: "RM2,000", sourceText: "RM2,000" }
+        : { value: null, sourceText: "" },
+    });
+  }
+  if (lower.includes("trip")) {
+    items.push({
+      name: { value: "trip", sourceText: "trip" },
+      amount: lower.includes("rm1,500")
+        ? { value: "RM1,500", sourceText: "RM1,500" }
+        : { value: null, sourceText: "" },
+      fixedMonth: lower.includes("in june")
+        ? { value: "June", sourceText: "in June" }
+        : { value: null, sourceText: "" },
+    });
+  }
+  if (lower.includes("camera")) {
+    items.push({
+      name: { value: "camera", sourceText: "camera" },
+      amount: lower.includes("rm1,000")
+        ? { value: "RM1,000", sourceText: "RM1,000" }
+        : { value: null, sourceText: "" },
+      fixedMonth: lower.includes("in december")
+        ? { value: "December", sourceText: "in December" }
+        : { value: null, sourceText: "" },
+      allowedMethods: lower.includes("cash")
+        ? { value: "cash", sourceText: "cash" }
+        : { value: null, sourceText: "" },
+    });
+  }
+  if (items.length === 0 && input.trim()) {
+    notUnderstood.push(input.trim());
+  }
+
+  const provider = createMockProvider({
+    name: "sample-wishlist",
+    responses: [{ text: JSON.stringify({ items, notUnderstood }) }],
+  });
 
   return {
     reader: { primary: provider, fallback: provider },

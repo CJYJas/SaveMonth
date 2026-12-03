@@ -3,15 +3,17 @@ import { buildSchedule, type Plan, type Setup } from "@safemonth/core";
 import {
   batchScreenshotsToPreviewPlans,
   canConfirmAllBatchScreenshots,
+  type CompletionProvenance,
   estimateBatchVisionCalls,
+  mergeProvenance,
   type BatchQuestionTarget,
   type BatchScreenshotItem,
   type ScreenshotStatus,
 } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
 import { formatSenToRM } from "../format";
-import { UI_STRINGS } from "../strings";
-import { ProvenanceBadge } from "./ProvenanceBadge";
+import { useT, type Translator } from "../i18n";
+import { ProvenanceBadge, ProvenanceChain } from "./ProvenanceBadge";
 import { Button, Card, Notice } from "./ui";
 
 export interface MultiScreenshotCardsProps {
@@ -26,6 +28,7 @@ export interface MultiScreenshotCardsProps {
   onConfirmAll: (plans: Plan[]) => void;
   onRemoveItem: (itemId: string) => void;
   onClearAll: () => void;
+  t?: Translator | undefined;
 }
 
 const DEFAULT_PREVIEW_SETUP: Setup = {
@@ -45,6 +48,14 @@ const STATUS_BADGE_CLASS: Record<ScreenshotStatus, string> = {
     "border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] text-[var(--sm-ink)]",
   failed:
     "border-[var(--sm-red-border)] bg-[var(--sm-red-bg)] text-[var(--sm-red-ink)]",
+};
+
+const STATUS_KEYS: Record<ScreenshotStatus, string> = {
+  reading: "screenshots.statusReading",
+  done: "screenshots.statusDone",
+  needs_question: "screenshots.statusNeedsQuestion",
+  not_a_plan: "screenshots.statusNotAPlan",
+  failed: "screenshots.statusFailed",
 };
 
 const MONTH_STATUS_CLASS: Record<"green" | "amber" | "red", string> = {
@@ -121,7 +132,9 @@ export function MultiScreenshotCards({
   onConfirmAll,
   onRemoveItem,
   onClearAll,
+  t: tProp,
 }: MultiScreenshotCardsProps) {
+  const t = useT(tProp);
   const [customAnswer, setCustomAnswer] = useState("");
 
   if (items.length === 0 && truncatedCount === 0) return null;
@@ -130,6 +143,11 @@ export function MultiScreenshotCards({
   const allReady = canConfirmAllBatchScreenshots(items);
   const maxCalls = estimateBatchVisionCalls(items.length);
   const saveIds = makeUniquePlanIds(existingPlans, items.length);
+  const batchProvenance = items.reduce<CompletionProvenance | undefined>(
+    (acc, item) =>
+      item.provenance ? mergeProvenance(acc, item.provenance) : acc,
+    undefined,
+  );
 
   const previewPlans = batchScreenshotsToPreviewPlans(items, "shot-preview");
   const combinedSchedule = buildSchedule(activeSetup, [
@@ -158,19 +176,19 @@ export function MultiScreenshotCards({
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-bold text-[var(--sm-ink)]">
-              {UI_STRINGS.screenshots.sectionTitle} ({items.length})
+              {t("screenshots.sectionTitle")} ({items.length})
             </h3>
             <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
-              {UI_STRINGS.screenshots.previewBadge}
+              {t("common.previewBadge")}
             </span>
-            {mode === "sample" && (
-              <span className="rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--sm-ink-muted)]">
-                Sample mode
-              </span>
-            )}
+            <ProvenanceChain
+              mode={mode}
+              parserProvenance={batchProvenance}
+              engineChecked
+            />
           </div>
           <p className="text-xs text-[var(--sm-ink-muted)]">
-            {UI_STRINGS.screenshots.quotaNotice(items.length, maxCalls)}
+            {t("screenshots.quotaNotice", [items.length, maxCalls])}
           </p>
         </div>
 
@@ -182,24 +200,23 @@ export function MultiScreenshotCards({
             disabled={!allReady}
             onClick={handleConfirmAllClick}
           >
-            {UI_STRINGS.screenshots.confirmAll}
+            {t("batch.confirmAll")}
           </Button>
           <Button type="button" variant="ghost" compact onClick={onClearAll}>
-            {UI_STRINGS.screenshots.clearAll}
+            {t("screenshots.clearAll")}
           </Button>
         </div>
       </div>
 
-      <Notice tone="privacy">
-        {UI_STRINGS.screenshots.privacyNotice}
-      </Notice>
+      <Notice tone="privacy">{t("sensitive.privacyLine")}</Notice>
+      <Notice tone="warning">{t("sensitive.confirmCardWarning")}</Notice>
 
       {truncatedCount > 0 && (
         <p
           role="status"
           className="rounded-xl border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-3 py-2 text-xs font-medium text-[var(--sm-amber-ink)]"
         >
-          {UI_STRINGS.screenshots.truncatedNotice(truncatedCount)}
+          {t("screenshots.truncatedNotice", [truncatedCount])}
         </p>
       )}
 
@@ -214,7 +231,7 @@ export function MultiScreenshotCards({
             />
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--sm-amber-ink)]">
-                {UI_STRINGS.screenshots.questionHeading} · {activeQuestion.label}
+                {t("screenshots.questionHeading")} · {activeQuestion.label}
               </p>
               <p className="text-xs font-semibold text-[var(--sm-ink)]">
                 {activeQuestion.question.prompt}
@@ -253,11 +270,11 @@ export function MultiScreenshotCards({
               type="text"
               value={customAnswer}
               onChange={(e) => setCustomAnswer(e.target.value)}
-              placeholder={UI_STRINGS.screenshots.answerPlaceholder}
+              placeholder={t("screenshots.answerPlaceholder")}
               className="sm-input min-w-0 flex-1 text-xs"
             />
             <Button type="submit" variant="secondary" compact>
-              Apply
+              {t("common.apply")}
             </Button>
           </form>
         </div>
@@ -288,20 +305,20 @@ export function MultiScreenshotCards({
                       <span
                         className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_BADGE_CLASS[item.status]}`}
                       >
-                        {UI_STRINGS.screenshots.statusLabels[item.status]}
+                        {t(STATUS_KEYS[item.status])}
                       </span>
                     </div>
 
                     {item.duplicateOf && (
                       <p className="rounded-md border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sm-amber-ink)]">
-                        {UI_STRINGS.screenshots.duplicateBadge}:{" "}
+                        {t("screenshots.duplicateBadge")}:{" "}
                         {item.duplicateOf.kind === "existing"
-                          ? UI_STRINGS.screenshots.duplicateHintExisting(
+                          ? t("screenshots.duplicateHintExisting", [
                               item.duplicateOf.matchedLabel,
-                            )
-                          : UI_STRINGS.screenshots.duplicateHintBatch(
+                            ])
+                          : t("screenshots.duplicateHintBatch", [
                               item.duplicateOf.matchedLabel,
-                            )}
+                            ])}
                       </p>
                     )}
 
@@ -315,38 +332,38 @@ export function MultiScreenshotCards({
                   <dl className="grid grid-cols-2 gap-x-2 gap-y-1 rounded-lg bg-[var(--sm-surface-soft)] p-2 text-xs">
                     <div>
                       <dt className="text-[10px] font-semibold text-[var(--sm-ink-muted)]">
-                        Plan
+                        {t("screenshots.planLabel")}
                       </dt>
                       <dd className="truncate font-semibold text-[var(--sm-ink)]">
-                        {v.name ?? "Missing"}
+                        {v.name ?? t("common.missing")}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-[10px] font-semibold text-[var(--sm-ink-muted)]">
-                        Monthly
+                        {t("screenshots.monthlyLabel")}
                       </dt>
                       <dd className="font-semibold text-[var(--sm-ink)] tabular-nums">
                         {v.monthlyAmountSen !== null
                           ? formatSenToRM(v.monthlyAmountSen)
-                          : "Missing"}
+                          : t("common.missing")}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-[10px] font-semibold text-[var(--sm-ink-muted)]">
-                        Remaining
+                        {t("screenshots.remainingLabel")}
                       </dt>
                       <dd className="font-semibold text-[var(--sm-ink)] tabular-nums">
                         {v.remainingInstalments !== null
-                          ? `${v.remainingInstalments} mo`
-                          : "Missing"}
+                          ? `${v.remainingInstalments} ${t("common.monthsShort")}`
+                          : t("common.missing")}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-[10px] font-semibold text-[var(--sm-ink-muted)]">
-                        First due
+                        {t("screenshots.firstDueLabel")}
                       </dt>
                       <dd className="font-semibold text-[var(--sm-ink)] tabular-nums">
-                        {v.firstDueMonth ?? "Missing"}
+                        {v.firstDueMonth ?? t("common.missing")}
                       </dd>
                     </div>
                   </dl>
@@ -369,7 +386,7 @@ export function MultiScreenshotCards({
                     if (saveable) onConfirmOne(item.id, saveable);
                   }}
                 >
-                  {UI_STRINGS.screenshots.confirmOne}
+                  {t("common.confirm")}
                 </Button>
                 <Button
                   type="button"
@@ -377,7 +394,7 @@ export function MultiScreenshotCards({
                   compact
                   onClick={() => onRemoveItem(item.id)}
                 >
-                  {UI_STRINGS.screenshots.removeImage}
+                  {t("common.remove")}
                 </Button>
               </div>
             </div>
@@ -390,7 +407,7 @@ export function MultiScreenshotCards({
         <div className="space-y-1.5 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface)] p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-[var(--sm-ink)]">
-              Combined 12-month preview ({UI_STRINGS.screenshots.previewBadge})
+              {t("screenshots.combinedPreviewLabel")} ({t("common.previewBadge")})
             </span>
           </div>
           <div className="grid grid-cols-4 gap-1 sm:grid-cols-6 lg:grid-cols-12">

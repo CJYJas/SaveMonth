@@ -30,6 +30,10 @@ import {
   formatSenToRM,
   verifyExplanationGrounding,
 } from "./validators/grounding";
+import {
+  buildOutputLanguageSuffix,
+  type OutputLanguage,
+} from "./validators/language";
 
 const MAX_TOOL_CALLS = 8;
 const MAX_MODEL_CALLS = 12;
@@ -496,6 +500,8 @@ export interface WhatIfRequest {
   setup: Setup;
   plans: readonly Plan[];
   routing: RoleRouting;
+  /** Language for the final explanation prose (default English). */
+  outputLanguage?: OutputLanguage;
   toolProtocol?: AgentToolProtocol;
   allowFallback?: boolean;
   maxModelCalls?: number;
@@ -519,6 +525,8 @@ export interface FixRedMonthRequest {
   plans: readonly Plan[];
   purchase?: Purchase;
   routing: RoleRouting;
+  /** Language for the final explanation prose (default English). */
+  outputLanguage?: OutputLanguage;
   question?: string;
   toolProtocol?: AgentToolProtocol;
   allowFallback?: boolean;
@@ -902,7 +910,9 @@ export async function runWhatIfAgent(
     req.now,
   );
 
-  const messages: Message[] = [{ role: "user", content: req.question }];
+  const messages: Message[] = [
+    { role: "user", content: `${req.question} ${buildOutputLanguageSuffix(req.outputLanguage ?? "en")}` },
+  ];
   let toolCallCount = 0;
   let candidateText = "";
   let currentTier: CascadeTier = "primary";
@@ -1218,7 +1228,9 @@ export async function runFixRedMonthAgent(
       ? `My schedule has a red month with ${req.purchase.name} (${formatSenToRM(req.purchase.amountSen)} ${req.purchase.method} in ${req.purchase.month}). Try options using tools to remove every red month without creating a new one.`
       : "My 12-month schedule has a red month. Try options using tools to remove every red month without creating a new one.");
 
-  const messages: Message[] = [{ role: "user", content: prompt }];
+  const messages: Message[] = [
+    { role: "user", content: `${prompt} ${buildOutputLanguageSuffix(req.outputLanguage ?? "en")}` },
+  ];
   let toolCallCount = 0;
   let candidateText = "";
   let currentTier: CascadeTier = "primary";

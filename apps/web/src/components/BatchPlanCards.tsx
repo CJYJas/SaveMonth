@@ -6,13 +6,15 @@ import {
 } from "@safemonth/core";
 import {
   canConfirmAllBatchPlans,
+  type CompletionProvenance,
   plansToPreviewPlans,
   type ParsedIntent,
 } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
 import { formatSenToRM } from "../format";
-import { UI_STRINGS } from "../strings";
-import { Button, Card } from "./ui";
+import { useT, type Translator } from "../i18n";
+import { ProvenanceChain } from "./ProvenanceBadge";
+import { Button, Card, Notice } from "./ui";
 
 export interface BatchPlanCardsProps {
   setup: Setup | null;
@@ -20,12 +22,15 @@ export interface BatchPlanCardsProps {
   batchPlans: readonly ParsedIntent[];
   truncatedCount?: number | undefined;
   mode: AppMode;
+  asrProvenance?: CompletionProvenance | undefined;
+  parserProvenance?: CompletionProvenance | undefined;
   onConfirmBatchStartMonth: (startMonth: string) => void;
   onUpdateCardStartMonth?: ((index: number, startMonth: string) => void) | undefined;
   onConfirmOne: (index: number, plan: Plan) => void;
   onConfirmAll: (plans: Plan[]) => void;
   onRemoveCard: (index: number) => void;
   onDismissBatch?: (() => void) | undefined;
+  t?: Translator | undefined;
 }
 
 const DEFAULT_PREVIEW_SETUP: Setup = {
@@ -77,10 +82,10 @@ function toSaveablePlan(
   };
 }
 
-const STATUS_LABEL_SHORT: Record<"green" | "amber" | "red", string> = {
-  green: "Safe",
-  amber: "Tight",
-  red: "Shortfall",
+const STATUS_KEY_SHORT: Record<"green" | "amber" | "red", string> = {
+  green: "statusBadge.green",
+  amber: "common.statusTight",
+  red: "common.statusShortfall",
 };
 
 const STATUS_CELL_CLASS: Record<"green" | "amber" | "red", string> = {
@@ -103,13 +108,17 @@ export function BatchPlanCards({
   batchPlans,
   truncatedCount = 0,
   mode,
+  asrProvenance,
+  parserProvenance,
   onConfirmBatchStartMonth,
   onUpdateCardStartMonth,
   onConfirmOne,
   onConfirmAll,
   onRemoveCard,
   onDismissBatch,
+  t: tProp,
 }: BatchPlanCardsProps) {
+  const t = useT(tProp);
   if (batchPlans.length === 0) return null;
 
   const activeSetup = setup ?? DEFAULT_PREVIEW_SETUP;
@@ -148,19 +157,20 @@ export function BatchPlanCards({
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-bold text-[var(--sm-ink)]">
-              {UI_STRINGS.batch.sectionTitle} ({batchPlans.length})
+              {t("batch.sectionTitle")} ({batchPlans.length})
             </h3>
             <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
-              {UI_STRINGS.batch.previewBadge}
+              {t("common.previewBadge")}
             </span>
-            {mode === "sample" && (
-              <span className="rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--sm-ink-muted)]">
-                Sample mode
-              </span>
-            )}
+            <ProvenanceChain
+              mode={mode}
+              asrProvenance={asrProvenance}
+              parserProvenance={parserProvenance}
+              engineChecked
+            />
           </div>
           <p className="text-xs text-[var(--sm-ink-muted)]">
-            {UI_STRINGS.batch.sectionSubtitle}
+            {t("batch.sectionSubtitle")}
           </p>
         </div>
 
@@ -170,10 +180,10 @@ export function BatchPlanCards({
             variant="primary"
             compact
             disabled={!allReady}
-            title={!allReady ? UI_STRINGS.batch.flaggedHint : undefined}
+            title={!allReady ? t("batch.flaggedHint") : undefined}
             onClick={handleConfirmAllClick}
           >
-            {UI_STRINGS.batch.confirmAll}
+            {t("batch.confirmAll")}
           </Button>
           {onDismissBatch && (
             <Button
@@ -182,41 +192,43 @@ export function BatchPlanCards({
               compact
               onClick={onDismissBatch}
             >
-              Clear
+              {t("common.clear")}
             </Button>
           )}
         </div>
       </div>
+
+      <Notice tone="warning">{t("sensitive.confirmCardWarning")}</Notice>
 
       {truncatedCount > 0 && (
         <p
           role="status"
           className="rounded-xl border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-3 py-2 text-xs font-medium text-[var(--sm-amber-ink)]"
         >
-          {UI_STRINGS.batch.truncatedNotice(truncatedCount)}
+          {t("batch.truncatedNotice", [truncatedCount])}
         </p>
       )}
 
       {hasFlaggedStartMonth && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)]/80 px-3 py-2">
           <span className="text-xs font-semibold text-[var(--sm-amber-ink)]">
-            {UI_STRINGS.batch.batchStartPrompt}
+            {t("batch.batchStartPrompt")}
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => onConfirmBatchStartMonth(activeSetup.startMonth)}
-              className="min-h-[36px] rounded-lg border border-[var(--accent-primary)] bg-[var(--sm-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--sm-accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              className="min-h-[36px] max-w-full whitespace-normal rounded-lg border border-[var(--accent-primary)] bg-[var(--sm-surface)] px-2.5 py-1 text-left text-xs font-semibold text-[var(--accent-primary)] hover:bg-[var(--sm-accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
-              {UI_STRINGS.batch.confirmStartYesPrefix}
+              {t("batch.confirmStartYesPrefix")}
               {activeSetup.startMonth}
             </button>
             <button
               type="button"
               onClick={() => onConfirmBatchStartMonth(nextMonthOption)}
-              className="min-h-[36px] rounded-lg border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-2.5 py-1 text-xs font-medium text-[var(--sm-ink)] hover:bg-[var(--sm-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              className="min-h-[36px] max-w-full whitespace-normal rounded-lg border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-2.5 py-1 text-left text-xs font-medium text-[var(--sm-ink)] hover:bg-[var(--sm-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
-              Next month ({nextMonthOption})
+              {t("batch.nextMonthOption", [nextMonthOption])}
             </button>
           </div>
         </div>
@@ -242,7 +254,7 @@ export function BatchPlanCards({
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <span className="min-w-0 truncate text-sm font-bold text-[var(--sm-ink)]">
-                    {f.name.value ?? UI_STRINGS.batch.missingBadge}
+                    {f.name.value ?? t("batch.missingBadge")}
                   </span>
                   <span
                     className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
@@ -252,30 +264,30 @@ export function BatchPlanCards({
                     }`}
                   >
                     {isCardFlaggedOrIncomplete
-                      ? UI_STRINGS.batch.flaggedBadge
-                      : UI_STRINGS.batch.resolvedBadge}
+                      ? t("batch.flaggedBadge")
+                      : t("batch.resolvedBadge")}
                   </span>
                 </div>
 
                 <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs">
                   <div>
                     <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--sm-ink-muted)]">
-                      Monthly
+                      {t("batch.monthlyLabel")}
                     </dt>
                     <dd className="font-semibold text-[var(--sm-ink)] tabular-nums">
                       {f.monthlyAmountSen.value !== null
-                        ? `${formatSenToRM(f.monthlyAmountSen.value)}${UI_STRINGS.batch.monthlySuffix}`
-                        : UI_STRINGS.batch.missingBadge}
+                        ? `${formatSenToRM(f.monthlyAmountSen.value)}${t("batch.monthlySuffix")}`
+                        : t("batch.missingBadge")}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--sm-ink-muted)]">
-                      Term
+                      {t("batch.termLabel")}
                     </dt>
                     <dd className="font-semibold text-[var(--sm-ink)] tabular-nums">
                       {f.remainingInstalments.value !== null
-                        ? UI_STRINGS.batch.monthsLeft(f.remainingInstalments.value)
-                        : UI_STRINGS.batch.missingBadge}
+                        ? t("batch.monthsLeft", [f.remainingInstalments.value])
+                        : t("batch.missingBadge")}
                     </dd>
                   </div>
                 </dl>
@@ -289,8 +301,8 @@ export function BatchPlanCards({
                     }
                   >
                     {f.firstDueMonth.value
-                      ? UI_STRINGS.batch.startsIn(f.firstDueMonth.value)
-                      : UI_STRINGS.batch.missingBadge}
+                      ? t("batch.startsIn", [f.firstDueMonth.value])
+                      : t("batch.missingBadge")}
                   </span>
                   {f.firstDueMonth.flagged &&
                     f.firstDueMonth.value &&
@@ -302,7 +314,7 @@ export function BatchPlanCards({
                         }
                         className="rounded border border-[var(--sm-amber-border)] bg-[var(--sm-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--sm-ink)] hover:bg-[var(--sm-amber-bg)]"
                       >
-                        OK ({f.firstDueMonth.value})
+                        {t("settings.okBadge")} ({f.firstDueMonth.value})
                       </button>
                     )}
                 </div>
@@ -318,7 +330,7 @@ export function BatchPlanCards({
                     if (saveable) onConfirmOne(idx, saveable);
                   }}
                 >
-                  {UI_STRINGS.batch.confirmOne}
+                  {t("batch.confirmOne")}
                 </Button>
                 <Button
                   type="button"
@@ -326,7 +338,7 @@ export function BatchPlanCards({
                   compact
                   onClick={() => onRemoveCard(idx)}
                 >
-                  {UI_STRINGS.batch.removeCard}
+                  {t("common.remove")}
                 </Button>
               </div>
             </div>
@@ -338,10 +350,12 @@ export function BatchPlanCards({
       <div className="space-y-1.5 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface)] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <span className="font-semibold text-[var(--sm-ink)]">
-            Combined 12-month plan outflow ({UI_STRINGS.batch.previewBadge})
+            {t("batch.combinedPreviewLabel")} ({t("common.previewBadge")})
           </span>
           <span className="text-[var(--sm-ink-muted)] tabular-nums">
-            Month 1 plans: {formatSenToRM(combinedSchedule.months[0]?.plansOutflowSen ?? 0)}
+            {t("batch.month1PlansLabel", [
+              formatSenToRM(combinedSchedule.months[0]?.plansOutflowSen ?? 0),
+            ])}
           </span>
         </div>
         <div className="grid grid-cols-4 gap-1 sm:grid-cols-6 lg:grid-cols-12">
@@ -354,8 +368,8 @@ export function BatchPlanCards({
               <div className="truncate font-bold tabular-nums">
                 {formatSenToRM(m.plansOutflowSen)}
               </div>
-              <div className="text-[9px] font-semibold uppercase">
-                {STATUS_LABEL_SHORT[m.status]}
+              <div className="truncate text-[9px] font-semibold uppercase">
+                {t(STATUS_KEY_SHORT[m.status])}
               </div>
             </div>
           ))}

@@ -72,3 +72,26 @@ export {
   type BriefingTightestMonth,
   type ProactiveBriefing,
 } from "./briefing";
+
+export {
+  largestCashPurchase,
+  roomByMonth,
+  roomFromSchedule,
+  wishlistRoomByMonth,
+  type MonthRoom,
+} from "./counterfactual";
+
+export {
+  optimiseWishlist,
+  verifyWishlistSchedule,
+  wishlistScheduledToPlans,
+  type OptimiseWishlistHooks,
+  type WishlistErrorCode,
+  type WishlistErrorResult,
+  type WishlistItem,
+  type WishlistOptions,
+  type WishlistPlanResult,
+  type WishlistResult,
+  type WishlistScheduledItem,
+  type WishlistSkippedItem,
+} from "./wishlist";

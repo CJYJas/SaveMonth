@@ -1,8 +1,34 @@
+# Dependencies
 node_modules
-dist
+
+# Environment secrets (.env.example stays committed)
 .env
 .env.*
 !.env.example
-.DS_Store
+
+# Build outputs & deploy caches
+dist
+.vercel
+.turbo
 *.tsbuildinfo
+
+# Test outputs & caches (keep *.test.ts source files tracked)
+coverage
+test-results
+playwright-report
+blob-report
+playwright/.cache
+.vitest
+
+# Eval outputs (uncomment/remove only if publishing synthetic mock output)
 eval/results.json
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

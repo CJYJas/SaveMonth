@@ -37,7 +37,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`sm-press inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--sm-bg)] disabled:cursor-not-allowed disabled:opacity-50 ${sizeClass} ${VARIANT_CLASSES[variant]} ${className}`}
+      className={`sm-press inline-flex max-w-full items-center justify-center gap-1.5 whitespace-normal text-center leading-tight rounded-xl font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--sm-bg)] disabled:cursor-not-allowed disabled:opacity-50 ${sizeClass} ${VARIANT_CLASSES[variant]} ${className}`}
       {...rest}
     >
       {children}

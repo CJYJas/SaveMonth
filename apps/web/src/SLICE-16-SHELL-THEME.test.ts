@@ -14,6 +14,7 @@ import { DashboardView } from "./components/views/DashboardView";
 import { PlansView } from "./components/views/PlansView";
 import { SettingsView } from "./components/views/SettingsView";
 import { ToolsView } from "./components/views/ToolsView";
+import { createTranslator } from "./i18n";
 import { resolveInitialTheme, setThemePreference } from "./theme";
 
 describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => {
@@ -203,6 +204,9 @@ describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => 
         mode: "live",
         proxyStatus: "connected",
         headerAuth: createElement("span", null, "Live"),
+        language: "en",
+        onLanguageChange: () => {},
+        t: createTranslator("en"),
         children: createElement(DashboardView, {
           schedule,
           probabilities: null,
@@ -288,6 +292,11 @@ describe("SLICE-16 responsive multi-view shell, theme & Vite dev bypass", () => 
         devBypassAuth: false,
         mode: "sample",
         proxyStatus: "sample",
+        language: "en",
+        onLanguageChange: () => {},
+        letterLanguage: "en",
+        onLetterLanguageChange: () => {},
+        t: createTranslator("en"),
         setup: samplePlans.setup,
         onApplySetup: () => {},
         showEvalSlide: true,

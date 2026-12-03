@@ -6,6 +6,7 @@ import type {
   RoleRouting,
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
+import { useT } from "../../i18n";
 import { FeeCheckerCard } from "../FeesAndDrafterPanel";
 import { PlanForm, type PlanFormPrefill } from "../PlanForm";
 import { PlanImportPanel } from "../PlanImportPanel";
@@ -44,6 +45,7 @@ export function PlansView({
   onRemovePlan,
   onTranscribeAudio,
 }: PlansViewProps) {
+  const t = useT();
   const [mobileSection, setMobileSection] = useState<"scan" | "active">(
     "scan",
   );
@@ -62,7 +64,7 @@ export function PlansView({
       <div
         className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 lg:hidden"
         role="tablist"
-        aria-label="Plans sections"
+        aria-label={t("plansView.tabAria")}
       >
         <Button
           type="button"
@@ -73,7 +75,7 @@ export function PlansView({
           className="w-full"
           onClick={() => setMobileSection("scan")}
         >
-          Scan or Paste
+          {t("plansView.scanOrPaste")}
         </Button>
         <Button
           type="button"
@@ -84,7 +86,7 @@ export function PlansView({
           className="w-full"
           onClick={() => setMobileSection("active")}
         >
-          Active Plans ({plans.length})
+          {t("plansView.activePlansCount", [plans.length])}
         </Button>
       </div>
 

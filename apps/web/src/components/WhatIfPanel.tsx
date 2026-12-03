@@ -10,6 +10,7 @@ import {
   type WhatIfResult,
 } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
+import { useT } from "../i18n";
 import {
   createSampleRouting,
   SAMPLE_DEMO_PURCHASE_QUESTION,
@@ -58,6 +59,7 @@ export function WhatIfPanel({
   onClearResult,
   onTranscribeAudio,
 }: WhatIfPanelProps) {
+  const t = useT();
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [fixBusy, setFixBusy] = useState(false);
@@ -81,13 +83,11 @@ export function WhatIfPanel({
     const activeRouting =
       mode === "sample" ? createSampleRouting("fix") : routing;
     if (!activeRouting) {
-      setErrorBanner(
-        "Switch to Sample mode or sign in for Live mode to run Fix it.",
-      );
+      setErrorBanner(t("whatIf.errFixAuth"));
       return;
     }
     if (!setup) {
-      setErrorBanner("Apply your Monthly Setup first.");
+      setErrorBanner(t("whatIf.errFixSetup"));
       return;
     }
 
@@ -106,8 +106,8 @@ export function WhatIfPanel({
       const code = err instanceof Error ? err.message : "unknown";
       setErrorBanner(
         code === "quota_exceeded"
-          ? "Daily AI call quota reached. Your local schedule remains available."
-          : "Could not run Fix it right now. Your schedule is unchanged.",
+          ? t("whatIf.errQuota")
+          : t("whatIf.errFixFailed"),
       );
     } finally {
       setFixBusy(false);
@@ -120,17 +120,15 @@ export function WhatIfPanel({
     const activeRouting =
       mode === "sample" ? createSampleRouting("whatIf") : routing;
     if (!activeRouting) {
-      setErrorBanner(
-        "Live AI sign-in is unavailable right now. Switch to Sample mode or sign in with Clerk.",
-      );
+      setErrorBanner(t("whatIf.errAuth"));
       return;
     }
     if (!setup) {
-      setErrorBanner("Apply your Monthly Setup first before asking a what-if.");
+      setErrorBanner(t("whatIf.errSetup"));
       return;
     }
     if (!queryText.trim()) {
-      setErrorBanner("Enter a what-if question first.");
+      setErrorBanner(t("whatIf.errEmpty"));
       return;
     }
 
@@ -146,21 +144,13 @@ export function WhatIfPanel({
     } catch (err) {
       const code = err instanceof Error ? err.message : "unknown";
       if (code === "quota_exceeded") {
-        setErrorBanner(
-          "Daily AI call quota reached. Your local schedule remains available.",
-        );
+        setErrorBanner(t("whatIf.errQuota"));
       } else if (code === "provider_not_configured") {
-        setErrorBanner(
-          "Live AI provider is not configured on the server yet.",
-        );
+        setErrorBanner(t("whatIf.errNotConfigured"));
       } else if (code === "capability_not_verified") {
-        setErrorBanner(
-          "Live AI model capability is not verified yet. Use Sample mode or run pnpm probe:ilmu.",
-        );
+        setErrorBanner(t("whatIf.errCapNotVerified"));
       } else {
-        setErrorBanner(
-          "Could not complete the what-if check right now. Your baseline schedule is unchanged.",
-        );
+        setErrorBanner(t("whatIf.errGeneric"));
       }
     } finally {
       setBusy(false);
@@ -175,20 +165,21 @@ export function WhatIfPanel({
   return (
     <Card radius="xl" className="space-y-4">
       <div>
-        <h2 className="text-lg font-bold text-[var(--sm-ink)]">Ask a What-If</h2>
+        <h2 className="text-lg font-bold text-[var(--sm-ink)]">
+          {t("whatIf.title")}
+        </h2>
         <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
-          Ask about a purchase in English or Bahasa Malaysia. Every figure and
-          month is verified by deterministic engine code.
+          {t("whatIf.subtitle")}
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-wrap gap-2.5">
         <input
           type="text"
-          aria-label="What-if question"
+          aria-label={t("whatIf.inputAria")}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Can I buy a RM3,000 laptop in March?"
+          placeholder={t("whatIf.placeholder")}
           className="sm-input min-w-0 flex-1 basis-60"
         />
         <VoiceInputButton
@@ -198,7 +189,7 @@ export function WhatIfPanel({
           {...(mode === "live" && onTranscribeAudio ? { onTranscribeAudio } : {})}
         />
         <Button type="submit" variant="primary" disabled={busy}>
-          {busy ? "Checking..." : "Check Affordability"}
+          {busy ? t("whatIf.checkingBtn") : t("whatIf.checkBtn")}
         </Button>
         {mode === "sample" && (
           <Button
@@ -211,7 +202,7 @@ export function WhatIfPanel({
               void runQuery(SAMPLE_DEMO_PURCHASE_QUESTION);
             }}
           >
-            Run Sample Laptop What-If
+            {t("whatIf.sampleLaptopBtn")}
           </Button>
         )}
       </form>
@@ -221,7 +212,7 @@ export function WhatIfPanel({
           <Mascot mood="thinking" size={38} />
           <div className="flex-1 space-y-1.5">
             <p className="text-xs font-semibold text-[var(--sm-ink)]">
-              Running what-if simulation...
+              {t("whatIf.runningSim")}
             </p>
             <div className="sm-skeleton h-2.5 w-44 rounded-full" />
           </div>
@@ -236,6 +227,7 @@ export function WhatIfPanel({
             setup ? buildSchedule(setup, plans) : activeResult.schedule
           }
           simulatedSchedule={activeResult.schedule}
+          {...(setup ? { bufferSen: setup.bufferSen } : {})}
           {...(activeResult.simulatedPurchase
             ? { purchase: activeResult.simulatedPurchase }
             : {})}
@@ -254,7 +246,7 @@ export function WhatIfPanel({
             setShowHardshipLetter(false);
             onClearResult();
           }}
-          headerBadge="What-If Preview, nothing saved"
+          headerBadge={t("verdict.whatIfPreviewBadge")}
         />
       )}
 
@@ -263,8 +255,8 @@ export function WhatIfPanel({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs font-semibold text-[var(--sm-red-ink)]">
               {targetFixMonth
-                ? `Shortfall month selected: ${targetFixMonth}. Check safer timing or instalment spreads?`
-                : "Your 12-month schedule has at least one red month. Want to check safer timing or instalment spreads?"}
+                ? t("whatIf.shortfallSelected", [targetFixMonth])
+                : t("whatIf.redMonthPrompt")}
             </span>
             <Button
               type="button"
@@ -273,7 +265,7 @@ export function WhatIfPanel({
               disabled={fixBusy}
               onClick={handleFixIt}
             >
-              {fixBusy ? "Finding verified fixes..." : "Fix it"}
+              {fixBusy ? t("whatIf.findingFixes") : t("verdict.fixIt")}
             </Button>
           </div>
         </Card>
@@ -289,7 +281,7 @@ export function WhatIfPanel({
               compact
               onClick={() => setShowHardshipLetter(true)}
             >
-              Draft restructuring letter
+              {t("verdict.draftRestructuringLetter")}
             </Button>
           </div>
         </div>

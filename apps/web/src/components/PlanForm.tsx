@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Plan } from "@safemonth/core";
 import type { PlanDraft } from "@safemonth/ai";
 import { formatSenInput, formatSenToRM } from "../format";
+import { useT } from "../i18n";
 import { parsePlanForm, type PlanFormFields } from "../manualForm";
 import { Button, Card, Mascot, Notice } from "./ui";
 
@@ -42,32 +43,40 @@ export function nextPlanId(plans: readonly Plan[]): string {
 const PLAN_FIELD_DEFS: ReadonlyArray<{
   key: keyof PlanFormFields;
   id: string;
-  label: string;
-  placeholder: string;
+  labelKey:
+    | "planForm.nameLabel"
+    | "planForm.monthlyLabel"
+    | "planForm.remainingLabel"
+    | "planForm.firstDueLabel";
+  placeholderKey:
+    | "planForm.namePlaceholder"
+    | "planForm.monthlyPlaceholder"
+    | "planForm.remainingPlaceholder"
+    | "planForm.firstDuePlaceholder";
 }> = [
   {
     key: "name",
     id: "plan-name",
-    label: "Plan Name",
-    placeholder: "e.g. Sample phone plan",
+    labelKey: "planForm.nameLabel",
+    placeholderKey: "planForm.namePlaceholder",
   },
   {
     key: "monthlyAmount",
     id: "plan-monthly",
-    label: "Monthly Amount (RM)",
-    placeholder: "e.g. 600 or RM600",
+    labelKey: "planForm.monthlyLabel",
+    placeholderKey: "planForm.monthlyPlaceholder",
   },
   {
     key: "remainingInstalments",
     id: "plan-instalments",
-    label: "Remaining Instalments",
-    placeholder: "e.g. 4",
+    labelKey: "planForm.remainingLabel",
+    placeholderKey: "planForm.remainingPlaceholder",
   },
   {
     key: "firstDueMonth",
     id: "plan-due",
-    label: "First Due Month",
-    placeholder: "e.g. 2026-12",
+    labelKey: "planForm.firstDueLabel",
+    placeholderKey: "planForm.firstDuePlaceholder",
   },
 ];
 
@@ -99,6 +108,7 @@ export function PlanForm({
   onClearPrefill,
   onCheckFees,
 }: PlanFormProps) {
+  const t = useT();
   const [fields, setFields] = useState<PlanFormFields>(() =>
     prefill ? draftToFormFields(prefill.draft) : INITIAL_FIELDS,
   );
@@ -142,7 +152,10 @@ export function PlanForm({
     onClearPrefill?.();
     setDateNotice(
       res.assumptions.firstDueMonth?.length
-        ? `Interpreted due month as ${res.value.firstDueMonth} (${res.assumptions.firstDueMonth.join(", ")}).`
+        ? t("planForm.interpretedDueMonth", [
+            res.value.firstDueMonth,
+            res.assumptions.firstDueMonth.join(", "),
+          ])
         : null,
     );
     setFields(INITIAL_FIELDS);
@@ -152,10 +165,10 @@ export function PlanForm({
   return (
     <Card>
       <h2 className="text-lg font-bold text-[var(--sm-ink)]">
-        2. Instalment & BNPL Plans
+        {t("planForm.title")}
       </h2>
       <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
-        Add each active instalment or BNPL plan.
+        {t("planForm.subtitle")}
       </p>
 
       {prefillMeta && (
@@ -165,10 +178,12 @@ export function PlanForm({
             <span className="mt-1 block text-xs opacity-90">
               {[
                 prefillMeta.totalAmountSen !== null
-                  ? `Detected total amount: ${formatSenToRM(prefillMeta.totalAmountSen)}`
+                  ? t("planForm.detectedTotal", [
+                      formatSenToRM(prefillMeta.totalAmountSen),
+                    ])
                   : null,
                 prefillMeta.provider
-                  ? `Detected provider: ${prefillMeta.provider}`
+                  ? t("planForm.detectedProvider", [prefillMeta.provider])
                   : null,
               ]
                 .filter(Boolean)
@@ -188,10 +203,10 @@ export function PlanForm({
                   htmlFor={def.id}
                   className="block text-sm font-semibold text-[var(--sm-ink)]"
                 >
-                  {def.label}
+                  {t(def.labelKey)}
                   {isMissing && (
                     <span className="ml-2 inline-block rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
-                      Missing — required
+                      {t("planForm.missingRequired")}
                     </span>
                   )}
                 </label>
@@ -200,7 +215,7 @@ export function PlanForm({
                   type="text"
                   value={fields[def.key]}
                   onChange={(e) => updateField(def.key, e.target.value)}
-                  placeholder={def.placeholder}
+                  placeholder={t(def.placeholderKey)}
                   data-missing-required={isMissing ? "true" : undefined}
                   className={
                     isMissing
@@ -226,7 +241,7 @@ export function PlanForm({
 
         <div className="mt-4">
           <Button type="submit" variant="primary">
-            Add Plan
+            {t("planForm.addPlanBtn")}
           </Button>
         </div>
       </form>
@@ -235,8 +250,7 @@ export function PlanForm({
         <div className="mt-5 flex items-center gap-3 rounded-2xl border border-dashed border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] px-4 py-3.5">
           <Mascot mood="resting" size={42} />
           <p className="text-xs leading-relaxed text-[var(--sm-ink-muted)]">
-            No instalment plans added yet. Add one above or import a screenshot
-            to factor it into your 12-month cushion.
+            {t("planForm.emptyNote")}
           </p>
         </div>
       ) : (
@@ -251,8 +265,11 @@ export function PlanForm({
                   {plan.name}
                 </span>
                 <span className="sm-num ml-2 text-xs text-[var(--sm-ink-muted)]">
-                  {formatSenToRM(plan.monthlyAmountSen)} ×{" "}
-                  {plan.remainingInstalments} from {plan.firstDueMonth}
+                  {t("planForm.planSummaryFrom", [
+                    formatSenToRM(plan.monthlyAmountSen),
+                    plan.remainingInstalments,
+                    plan.firstDueMonth,
+                  ])}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -263,7 +280,7 @@ export function PlanForm({
                     compact
                     onClick={() => onCheckFees(plan)}
                   >
-                    Check this plan's fees
+                    {t("planForm.checkPlanFeesBtn")}
                   </Button>
                 )}
                 <Button
@@ -272,7 +289,7 @@ export function PlanForm({
                   compact
                   onClick={() => onRemovePlan(plan.id)}
                 >
-                  Remove
+                  {t("common.remove")}
                 </Button>
               </div>
             </li>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Setup } from "@safemonth/core";
 import { formatSenInput } from "../format";
+import { useT } from "../i18n";
 import { parseSetupForm, type SetupFormFields } from "../manualForm";
 import { Button, Card, Notice } from "./ui";
 
@@ -27,6 +28,7 @@ function setupToFields(setup: Setup | null): SetupFormFields {
 }
 
 export function SetupForm({ setup, onApply }: SetupFormProps) {
+  const t = useT();
   const [fields, setFields] = useState<SetupFormFields>(() =>
     setupToFields(setup),
   );
@@ -59,7 +61,10 @@ export function SetupForm({ setup, onApply }: SetupFormProps) {
     setErrors({});
     setDateNotice(
       res.assumptions.startMonth?.length
-        ? `Interpreted start month as ${res.value.startMonth} (${res.assumptions.startMonth.join(", ")}).`
+        ? t("setupForm.interpretedStartMonth", [
+            res.value.startMonth,
+            res.assumptions.startMonth.join(", "),
+          ])
         : null,
     );
     onApply(res.value);
@@ -69,10 +74,10 @@ export function SetupForm({ setup, onApply }: SetupFormProps) {
     <Card>
       <form onSubmit={handleSubmit} noValidate>
         <h2 className="text-lg font-bold text-[var(--sm-ink)]">
-          1. Monthly Setup
+          {t("setupForm.title")}
         </h2>
         <p className="mt-1 text-sm text-[var(--sm-ink-muted)]">
-          Enter monthly take-home income, fixed costs, and target safety buffer.
+          {t("setupForm.subtitle")}
         </p>
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -81,14 +86,14 @@ export function SetupForm({ setup, onApply }: SetupFormProps) {
               htmlFor="setup-income"
               className="block text-sm font-semibold text-[var(--sm-ink)]"
             >
-              Monthly Income (RM)
+              {t("setupForm.incomeLabel")}
             </label>
             <input
               id="setup-income"
               type="text"
               value={fields.income}
               onChange={(e) => updateField("income", e.target.value)}
-              placeholder="e.g. 4000 or RM4,000.00"
+              placeholder={t("setupForm.incomePlaceholder")}
               className="sm-input mt-1.5 w-full"
             />
             {errors.income && (
@@ -103,14 +108,14 @@ export function SetupForm({ setup, onApply }: SetupFormProps) {
               htmlFor="setup-fixed"
               className="block text-sm font-semibold text-[var(--sm-ink)]"
             >
-              Fixed Costs (RM)
+              {t("setupForm.fixedLabel")}
             </label>
             <input
               id="setup-fixed"
               type="text"
               value={fields.fixedCosts}
               onChange={(e) => updateField("fixedCosts", e.target.value)}
-              placeholder="e.g. 2500"
+              placeholder={t("setupForm.fixedPlaceholder")}
               className="sm-input mt-1.5 w-full"
             />
             {errors.fixedCosts && (
@@ -125,14 +130,14 @@ export function SetupForm({ setup, onApply }: SetupFormProps) {
               htmlFor="setup-buffer"
               className="block text-sm font-semibold text-[var(--sm-ink)]"
             >
-              Safety Buffer (RM)
+              {t("setupForm.bufferLabel")}
             </label>
             <input
               id="setup-buffer"
               type="text"
               value={fields.buffer}
               onChange={(e) => updateField("buffer", e.target.value)}
-              placeholder="e.g. 300"
+              placeholder={t("setupForm.bufferPlaceholder")}
               className="sm-input mt-1.5 w-full"
             />
             {errors.buffer && (
@@ -147,14 +152,14 @@ export function SetupForm({ setup, onApply }: SetupFormProps) {
               htmlFor="setup-start-month"
               className="block text-sm font-semibold text-[var(--sm-ink)]"
             >
-              Start Month
+              {t("setupForm.startMonthLabel")}
             </label>
             <input
               id="setup-start-month"
               type="text"
               value={fields.startMonth}
               onChange={(e) => updateField("startMonth", e.target.value)}
-              placeholder="e.g. 2026-12"
+              placeholder={t("setupForm.startMonthPlaceholder")}
               className="sm-input mt-1.5 w-full"
             />
             {errors.startMonth && (
@@ -173,7 +178,7 @@ export function SetupForm({ setup, onApply }: SetupFormProps) {
 
         <div className="mt-4">
           <Button type="submit" variant="primary">
-            Apply Setup
+            {t("setupForm.applyBtn")}
           </Button>
         </div>
       </form>

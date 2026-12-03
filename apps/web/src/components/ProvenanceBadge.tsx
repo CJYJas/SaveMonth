@@ -1,5 +1,6 @@
 import type { CompletionProvenance } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
+import { useT } from "../i18n";
 
 interface ProvenanceBadgeProps {
   provenance?: CompletionProvenance | undefined;
@@ -10,6 +11,7 @@ interface ProvenanceBadgeProps {
  * MockProvider (Sample mode or client mocks) never reports as ILMU.
  */
 export function ProvenanceBadge({ provenance }: ProvenanceBadgeProps) {
+  const t = useT();
   if (!provenance || provenance.provider === "mock") {
     return null;
   }
@@ -17,7 +19,7 @@ export function ProvenanceBadge({ provenance }: ProvenanceBadgeProps) {
   if (provenance.fellBack) {
     return (
       <span className="inline-flex items-center rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
-        Served by fallback ({provenance.provider} / {provenance.model})
+        {t("provenance.fallbackBadge", [provenance.provider, provenance.model])}
       </span>
     );
   }
@@ -25,15 +27,17 @@ export function ProvenanceBadge({ provenance }: ProvenanceBadgeProps) {
   if (provenance.provider === "ilmu") {
     return (
       <span className="inline-flex items-center rounded-full border border-[var(--sm-ai-border)] bg-[var(--sm-ai-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-ai-ink)]">
-        Served by ILMU ({provenance.model}
-        {provenance.escalated ? " • escalated" : ""})
+        {t("provenance.ilmuBadge", [provenance.model, provenance.escalated])}
       </span>
     );
   }
 
   return (
     <span className="inline-flex items-center rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-ink-muted)]">
-      Served by {provenance.provider} ({provenance.model})
+      {t("provenance.otherProviderBadge", [
+        provenance.provider,
+        provenance.model,
+      ])}
     </span>
   );
 }
@@ -56,6 +60,7 @@ export function ProvenanceChain({
   advisorProvenance,
   engineChecked = true,
 }: ProvenanceChainProps) {
+  const t = useT();
   const isMock =
     mode === "sample" ||
     parserProvenance?.provider === "mock" ||
@@ -66,11 +71,11 @@ export function ProvenanceChain({
     [];
 
   if (isMock && (asrProvenance || parserProvenance || advisorProvenance || mode === "sample")) {
-    chips.push({ label: "Sample mode (mock)", tone: "muted" });
+    chips.push({ label: t("provenance.sampleModeMock"), tone: "muted" });
   } else {
     if (asrProvenance && asrProvenance.provider !== "mock") {
       chips.push({
-        label: "Heard by ASR",
+        label: t("provenance.heardByAsr"),
         title: `${asrProvenance.provider} / ${asrProvenance.model}`,
         tone: "ai",
       });
@@ -78,14 +83,14 @@ export function ProvenanceChain({
     if (parserProvenance && parserProvenance.provider !== "mock") {
       const isVision = parserProvenance.model.toLowerCase().includes("vision");
       chips.push({
-        label: isVision ? "Read by Vision" : "Read by GLM",
+        label: isVision ? t("provenance.readByVision") : t("provenance.readByGlm"),
         title: `${parserProvenance.provider} / ${parserProvenance.model}`,
         tone: "ai",
       });
     }
     if (advisorProvenance && advisorProvenance.provider !== "mock") {
       chips.push({
-        label: "Reasoned by GLM",
+        label: t("provenance.reasonedByGlm"),
         title: `${advisorProvenance.provider} / ${advisorProvenance.model}`,
         tone: "ai",
       });
@@ -93,13 +98,16 @@ export function ProvenanceChain({
   }
 
   if (engineChecked) {
-    chips.push({ label: "Checked by the engine", tone: "green" });
+    chips.push({ label: t("provenance.checkedByEngine"), tone: "green" });
   }
 
   if (chips.length === 0) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5" aria-label="Verification chain">
+    <div
+      className="flex flex-wrap items-center gap-1.5"
+      aria-label={t("provenance.chainAria")}
+    >
       {chips.map((chip) => (
         <span
           key={chip.label}

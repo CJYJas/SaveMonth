@@ -8,6 +8,7 @@ import {
   UserButton,
 } from "@clerk/clerk-react";
 import { Button, Card, Notice } from "../components/ui";
+import { useT } from "../i18n";
 
 export type AppMode = "sample" | "live";
 export type TokenGetter = () => Promise<string | null>;
@@ -72,11 +73,12 @@ function ModeToggle({
   onModeChange: (mode: AppMode) => void;
   compactLabels?: boolean;
 }) {
+  const t = useT();
   return (
     <div
       className="inline-flex flex-wrap items-center gap-1 rounded-2xl bg-[var(--sm-surface-soft)] p-1"
       role="group"
-      aria-label="Access mode"
+      aria-label={t("header.accessModeAria")}
     >
       <Button
         type="button"
@@ -84,7 +86,9 @@ function ModeToggle({
         variant={mode === "sample" ? "primary" : "ghost"}
         onClick={() => onModeChange("sample")}
       >
-        {compactLabels ? "Sample" : "Sample mode (no login)"}
+        {compactLabels
+          ? t("header.sampleToggleCompact")
+          : t("header.sampleToggleFull")}
       </Button>
       <Button
         type="button"
@@ -93,7 +97,9 @@ function ModeToggle({
         variant={mode === "live" && liveAvailable ? "primary" : "ghost"}
         onClick={() => onModeChange("live")}
       >
-        {compactLabels ? "Live" : "Live mode"}
+        {compactLabels
+          ? t("header.liveToggleCompact")
+          : t("header.liveToggleFull")}
       </Button>
     </div>
   );
@@ -112,6 +118,7 @@ export function AuthControls({
   devBypassAuth = isDevBypassEnabled(),
   variant = "panel",
 }: AuthControlsProps) {
+  const t = useT();
   const key = publishableKey?.trim();
   // Hard compile-time guard: import.meta.env.DEV is false in `vite build`,
   // ensuring production bundles strip dev bypass code even if VITE_DEV_BYPASS_AUTH=true.
@@ -144,7 +151,7 @@ export function AuthControls({
           />
           {bypassActive && mode === "live" && (
             <span className="hidden rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--sm-amber-ink)] sm:inline-flex">
-              Dev auth
+              {t("header.devAuthBadge")}
             </span>
           )}
         </div>
@@ -157,10 +164,10 @@ export function AuthControls({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-[var(--sm-ink-muted)]">
               <span className="font-semibold text-[var(--sm-ink)]">
-                Access Mode:{" "}
+                {t("auth.accessModeLabel")}{" "}
               </span>
               Sample mode works without login. Local dev auth bypass is enabled
-              so Live mode routes to <code>/api/llm</code>.
+              so Live mode routes to /api/llm.
             </div>
             <ModeToggle
               mode={mode}
@@ -170,9 +177,9 @@ export function AuthControls({
           </div>
           <Notice tone="warning">
             Live AI sign-in is not configured (
-            <code>VITE_CLERK_PUBLISHABLE_KEY</code> unset). Local dev auth bypass
-            active (<code>DEV_BYPASS_AUTH</code>); production deployments always
-            require Clerk JWT verification.
+            <code>VITE_CLERK_PUBLISHABLE_KEY</code> unset). Local dev auth
+            bypass active (<code>DEV_BYPASS_AUTH</code>); production
+            deployments always require Clerk JWT verification.
           </Notice>
         </Card>
       );
@@ -183,9 +190,9 @@ export function AuthControls({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-[var(--sm-ink-muted)]">
             <span className="font-semibold text-[var(--sm-ink)]">
-              Access Mode:{" "}
+              {t("auth.accessModeLabel")}{" "}
             </span>
-            Sample mode and all local features work without login.
+            {t("auth.sampleWorksNoLogin")}
           </div>
           <ModeToggle
             mode="sample"
@@ -193,10 +200,7 @@ export function AuthControls({
             onModeChange={onModeChange}
           />
         </div>
-        <Notice tone="info">
-          Live AI sign-in is not configured (<code>VITE_CLERK_PUBLISHABLE_KEY</code>{" "}
-          unset). Local planning and IndexedDB storage continue without login.
-        </Notice>
+        <Notice tone="info">{t("auth.liveNotConfiguredPrefix")}</Notice>
       </Card>
     );
   }
@@ -217,7 +221,7 @@ export function AuthControls({
           <SignedOut>
             <SignInButton mode="modal">
               <Button type="button" variant="secondary" compact>
-                Sign in
+                {t("header.signIn")}
               </Button>
             </SignInButton>
           </SignedOut>
@@ -236,8 +240,8 @@ export function AuthControls({
               />
               <span className="text-xs font-medium text-[var(--sm-ink-muted)]">
                 {mode === "sample"
-                  ? "Sample mode works without login."
-                  : "Sign in with Clerk for live AI quota."}
+                  ? t("auth.sampleFooterText")
+                  : t("auth.liveFooterText")}
               </span>
             </div>
 
@@ -245,7 +249,7 @@ export function AuthControls({
               <SignedOut>
                 <SignInButton mode="modal">
                   <Button type="button" variant="secondary" compact>
-                    Sign in
+                    {t("header.signIn")}
                   </Button>
                 </SignInButton>
               </SignedOut>

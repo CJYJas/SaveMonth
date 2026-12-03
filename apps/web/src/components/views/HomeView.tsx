@@ -24,6 +24,7 @@ import {
   intentToPlanDraft,
   intentToPurchase,
   MAX_MULTI_SCREENSHOTS,
+  mergeProvenance,
   type MessagePart,
   nextIntentQuestion,
   type ParsedIntent,
@@ -37,6 +38,7 @@ import {
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
 import { formatSenInput, formatSenToRM } from "../../format";
+import { type Translator, useT } from "../../i18n";
 import { parseSetupForm, type SetupFormFields } from "../../manualForm";
 import {
   createSampleBatchIntentRouting,
@@ -45,7 +47,6 @@ import {
   createSampleRouting,
   SAMPLE_SCREENSHOT_ITEMS,
 } from "../../sample/sampleFlow";
-import { UI_STRINGS } from "../../strings";
 import { BatchPlanCards } from "../BatchPlanCards";
 import { BriefingCard } from "../BriefingCard";
 import { ConfirmPlanCard } from "../ConfirmPlanCard";
@@ -64,10 +65,12 @@ export interface HomeViewProps {
   simulating?: boolean;
   mode: AppMode;
   routing: RoleRouting | null;
+  t?: Translator | undefined;
   onApplySetup: (setup: Setup) => void;
   onPlanSaved: (plan: Plan) => void;
   onPlansBatchSaved?: (plans: Plan[]) => void;
   onOpenBehind: () => void;
+  onOpenWishlist?: (() => void) | undefined;
   onNavigateOverview: () => void;
   briefingDismissed?: boolean;
   onDismissBriefing?: () => void;
@@ -78,12 +81,11 @@ export interface HomeViewProps {
   }>;
 }
 
-const SAMPLE_PROMPTS: readonly string[] = [
+const SAMPLE_PROMPTS_BASE: readonly string[] = [
   "I want to buy a 4000 ringgit laptop with monthly instalments for 1 year",
   "Saya nak beli phone RM2,500 bayar 6 bulan",
   "My phone plan is 600 a month for 4 more months starting December",
   "I want a laptop",
-  UI_STRINGS.batch.samplePrompt,
 ];
 
 function isLikelyBatchInput(text: string): boolean {
@@ -118,29 +120,138 @@ function setupToFormFields(setup: Setup | null): SetupFormFields {
   };
 }
 
+/**
+ * Stable primitive key representing the current briefing state for AI narrative fetching.
+ */
+export function buildBriefingNoteKey(params: {
+  mode: AppMode;
+  setup: Setup | null;
+  briefing: ProactiveBriefing | null;
+  plansSignature: string;
+  hasLiveAuth: boolean;
+  locale?: string;
+}): string | null {
+  const {
+    mode,
+    setup,
+    briefing,
+    plansSignature,
+    hasLiveAuth,
+    locale = "en",
+  } = params;
+  if (
+    !setup ||
+    !briefing ||
+    briefing.status === "empty" ||
+    mode !== "live" ||
+    !hasLiveAuth
+  ) {
+    return null;
+  }
+  return `${mode}:${locale}:${briefing.status}:${briefing.tightest?.month ?? ""}:${briefing.peakStack?.month ?? ""}:${briefing.instalmentFreeFrom ?? ""}:${plansSignature}`;
+}
+
+/**
+ * Fires `draftBriefingNote` at most once per unique `briefingNoteKey`, recording the key
+ * synchronously before awaiting so a 429 or failed response never triggers a retry loop.
+ */
+export function requestBriefingNoteOnce(params: {
+  briefingNoteKey: string | null;
+  lastAttemptedKeyRef: { current: string | null };
+  setup: Setup | null;
+  plans: readonly Plan[];
+  briefing: ProactiveBriefing | null;
+  mode: AppMode;
+  routing: RoleRouting | null;
+  onNoteResolved: (
+    note: { text: string; provenance?: CompletionProvenance } | null,
+  ) => void;
+  isStillRelevant?: () => boolean;
+  draftNoteFn?: typeof draftBriefingNote;
+}): boolean {
+  const {
+    briefingNoteKey,
+    lastAttemptedKeyRef,
+    setup,
+    plans,
+    briefing,
+    mode,
+    routing,
+    onNoteResolved,
+    isStillRelevant,
+    draftNoteFn = draftBriefingNote,
+  } = params;
+
+  if (!briefingNoteKey) {
+    lastAttemptedKeyRef.current = null;
+    onNoteResolved(null);
+    return false;
+  }
+  if (lastAttemptedKeyRef.current === briefingNoteKey) {
+    return false;
+  }
+  if (
+    !setup ||
+    !briefing ||
+    briefing.status === "empty" ||
+    mode !== "live" ||
+    !routing
+  ) {
+    return false;
+  }
+
+  lastAttemptedKeyRef.current = briefingNoteKey;
+  onNoteResolved(null);
+
+  void draftNoteFn({ setup, plans, briefing, routing })
+    .then((res) => {
+      if (isStillRelevant && !isStillRelevant()) return;
+      if (lastAttemptedKeyRef.current !== briefingNoteKey) return;
+      if (!res.usedFallbackTemplate) {
+        onNoteResolved({
+          text: res.text,
+          ...(res.provenance ? { provenance: res.provenance } : {}),
+        });
+      }
+    })
+    .catch(() => {
+      // Fall back to deterministic template; never retry the same briefingNoteKey.
+    });
+  return true;
+}
+
 function buildBaselineVerdict(
   schedule: Schedule | null,
   hasPreviewPurchase: boolean,
+  t: Translator,
 ): string {
   if (!schedule) {
-    return "Set your Monthly Income, Fixed Costs, and Buffer above to preview your 12-month cash flow.";
+    return t("home.baselineNoSetup");
   }
   const redMonths = schedule.months.filter((m) => m.status === "red");
   const amberMonths = schedule.months.filter((m) => m.status === "amber");
   if (redMonths.length > 0) {
     const firstRed = redMonths[0]!;
     return hasPreviewPurchase
-      ? `This purchase pushes ${redMonths.length} month${redMonths.length > 1 ? "s" : ""} into shortfall — earliest is ${firstRed.month} at ${formatSenToRM(firstRed.netSen)}.`
-      : `${redMonths.length} month${redMonths.length > 1 ? "s" : ""} currently fall below your buffer — earliest shortfall is ${firstRed.month} (${formatSenToRM(firstRed.netSen)}).`;
+      ? t("home.baselinePurchaseRed", [
+          redMonths.length,
+          firstRed.month,
+          formatSenToRM(firstRed.netSen),
+        ])
+      : t("home.baselineRed", [
+          redMonths.length,
+          firstRed.month,
+          formatSenToRM(firstRed.netSen),
+        ]);
   }
   if (amberMonths.length > 0) {
     return hasPreviewPurchase
-      ? `Fits without a red month, with ${amberMonths.length} tight amber month${amberMonths.length > 1 ? "s" : ""}.`
-      : `No red months right now; ${amberMonths.length} month${amberMonths.length > 1 ? "s" : ""} are tight (above zero, below buffer).`;
+      ? t("home.baselinePurchaseTight", [amberMonths.length])
+      : t("home.baselineTight", [amberMonths.length]);
   }
   return hasPreviewPurchase
-    ? "Safe impact: all 12 months remain green above your target buffer."
-    : "Healthy baseline: all 12 months stay green above your target buffer.";
+    ? t("home.baselinePurchaseSafe")
+    : t("home.baselineSafe");
 }
 
 /**
@@ -155,16 +266,23 @@ export function HomeView({
   probabilities = null,
   mode,
   routing,
+  t: tProp,
   onApplySetup,
   onPlanSaved,
   onPlansBatchSaved,
   onOpenBehind,
+  onOpenWishlist,
   onNavigateOverview,
   briefingDismissed: controlledDismissed,
   onDismissBriefing,
   onLoadSampleFixture,
   onTranscribeAudio,
 }: HomeViewProps) {
+  const t = useT(tProp);
+  const samplePrompts = useMemo(
+    () => [...SAMPLE_PROMPTS_BASE, t("batch.samplePrompt")],
+    [t],
+  );
   // Compact inline budget editor state
   const [editingBudget, setEditingBudget] = useState(false);
   const [budgetFields, setBudgetFields] = useState<SetupFormFields>(() =>
@@ -185,6 +303,9 @@ export function HomeView({
   const [intent, setIntent] = useState<ParsedIntent | null>(null);
   const [batchPlans, setBatchPlans] = useState<ParsedIntent[]>([]);
   const [batchTruncatedCount, setBatchTruncatedCount] = useState(0);
+  const [batchProvenance, setBatchProvenance] = useState<
+    CompletionProvenance | undefined
+  >(undefined);
   const [screenshotBatchItems, setScreenshotBatchItems] = useState<
     BatchScreenshotItem[]
   >([]);
@@ -241,31 +362,44 @@ export function HomeView({
     [setup, plans],
   );
 
+  const hasLiveAuth = Boolean(routing);
+  const briefingNoteKey = useMemo(
+    () =>
+      buildBriefingNoteKey({
+        mode,
+        setup,
+        briefing,
+        plansSignature,
+        hasLiveAuth,
+      }),
+    [mode, setup, briefing, plansSignature, hasLiveAuth],
+  );
+  const lastAttemptedBriefingKeyRef = useRef<string | null>(null);
+  const latestBriefingContextRef = useRef({ setup, plans, briefing, routing });
+  latestBriefingContextRef.current = { setup, plans, briefing, routing };
+  const isMountedRef = useRef(true);
+
   useEffect(() => {
-    setBriefingNote(null);
-    if (
-      !setup ||
-      !briefing ||
-      briefing.status === "empty" ||
-      mode !== "live" ||
-      !routing
-    ) {
-      return;
-    }
-    let cancelled = false;
-    void draftBriefingNote({ setup, plans, briefing, routing }).then((res) => {
-      if (cancelled) return;
-      if (!res.usedFallbackTemplate) {
-        setBriefingNote({
-          text: res.text,
-          ...(res.provenance ? { provenance: res.provenance } : {}),
-        });
-      }
-    });
+    isMountedRef.current = true;
     return () => {
-      cancelled = true;
+      isMountedRef.current = false;
     };
-  }, [plansSignature, mode, routing]);
+  }, []);
+
+  useEffect(() => {
+    const ctx = latestBriefingContextRef.current;
+    requestBriefingNoteOnce({
+      briefingNoteKey,
+      lastAttemptedKeyRef: lastAttemptedBriefingKeyRef,
+      setup: ctx.setup,
+      plans: ctx.plans,
+      briefing: ctx.briefing,
+      mode,
+      routing: ctx.routing,
+      onNoteResolved: setBriefingNote,
+      isStillRelevant: () => isMountedRef.current,
+    });
+  }, [mode, briefingNoteKey, hasLiveAuth]);
 
   function handleBriefingAction(status: ProactiveBriefing["status"]) {
     if (status === "shortfall") {
@@ -294,7 +428,7 @@ export function HomeView({
         res.errors.fixedCosts ??
         res.errors.buffer ??
         res.errors.startMonth ??
-        "Check budget values.";
+        t("home.budgetCheckErr");
       setBudgetError(firstErr);
       return;
     }
@@ -361,9 +495,7 @@ export function HomeView({
     const activeRouting =
       mode === "sample" ? createSampleMultiScreenshotRouting() : routing;
     if (!activeRouting) {
-      setInputError(
-        "Live AI is unavailable right now. Switch to Sample mode or sign in.",
-      );
+      setInputError(t("home.liveAiUnavailableErr"));
       return;
     }
 
@@ -415,7 +547,7 @@ export function HomeView({
     setConfirmedSavedNotice(null);
     const activeText = overrideText ?? inputText;
     if (!activeText.trim() && queuedImages.length === 0) {
-      setInputError("Speak, type a plan/purchase, or drop screenshots first.");
+      setInputError(t("home.inputEmptyErr"));
       return;
     }
 
@@ -440,9 +572,7 @@ export function HomeView({
           : createSampleIntentRouting(activeText, Boolean(firstImage))
         : routing;
     if (!activeRouting) {
-      setInputError(
-        "Live AI is unavailable right now. Switch to Sample mode or sign in.",
-      );
+      setInputError(t("home.liveAiUnavailableErr"));
       return;
     }
 
@@ -464,6 +594,9 @@ export function HomeView({
           routing: activeRouting,
         });
         setStage("checking");
+        setBatchPlans([]);
+        setBatchTruncatedCount(0);
+        setBatchProvenance(res.provenance);
         setHomeFixResult(null);
         setHomeFixPreview(null);
         setShowHardshipLetter(false);
@@ -474,9 +607,10 @@ export function HomeView({
         if (res.plans.length === 0 && res.purchases.length === 0) {
           setBatchPlans([]);
           setBatchTruncatedCount(0);
+          setBatchProvenance(undefined);
           setSeparatedPurchaseNotice(null);
           setIntent(null);
-          setInputError(UI_STRINGS.batch.emptyBatch);
+          setInputError(t("batch.emptyBatch"));
         } else {
           setBatchPlans(res.plans);
           setBatchTruncatedCount(res.truncatedCount);
@@ -484,9 +618,9 @@ export function HomeView({
           setIntent(firstPurchase);
           setSeparatedPurchaseNotice(
             res.plans.length > 0 && firstPurchase
-              ? UI_STRINGS.batch.separatedPurchaseNotice(
+              ? t("batch.separatedPurchaseNotice", [
                   firstPurchase.fields.name.value ?? "",
-                )
+                ])
               : null,
           );
         }
@@ -503,6 +637,7 @@ export function HomeView({
       setStage("checking");
       setBatchPlans([]);
       setBatchTruncatedCount(0);
+      setBatchProvenance(undefined);
       setSeparatedPurchaseNotice(null);
       setScreenshotBatchItems([]);
       setScreenshotTruncatedCount(0);
@@ -512,7 +647,7 @@ export function HomeView({
       setShowHardshipLetter(false);
       setCustomChipAnswer("");
     } catch {
-      setInputError("Could not parse that input. Try editing fields below.");
+      setInputError(t("home.parseFailedErr"));
     } finally {
       setStage("idle");
     }
@@ -522,7 +657,7 @@ export function HomeView({
     if (!setup) return;
     const activeRouting = mode === "sample" ? createSampleRouting("fix") : routing;
     if (!activeRouting) {
-      setInputError("Switch to Sample mode or sign in for Live mode to run Fix it.");
+      setInputError(t("home.fixLiveUnavailableErr"));
       return;
     }
     setHomeFixBusy(true);
@@ -538,7 +673,7 @@ export function HomeView({
       setHomeFixResult(res);
       setHomeFixPreview(null);
     } catch {
-      setInputError("Could not check fixes right now. Your schedule is unchanged.");
+      setInputError(t("home.fixCheckErr"));
     } finally {
       setHomeFixBusy(false);
     }
@@ -574,6 +709,15 @@ export function HomeView({
   );
   const activeScreenshotQuestion = useMemo(
     () => getNextBatchQuestion(screenshotBatchItems),
+    [screenshotBatchItems],
+  );
+  const screenshotBatchProvenance = useMemo(
+    () =>
+      screenshotBatchItems.reduce<CompletionProvenance | undefined>(
+        (acc, item) =>
+          item.provenance ? mergeProvenance(acc, item.provenance) : acc,
+        undefined,
+      ),
     [screenshotBatchItems],
   );
   const effectivePlansForPreview = useMemo(
@@ -619,10 +763,10 @@ export function HomeView({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-2xl">
-            Add &amp; check
+            {t("home.addCheckTitle")}
           </h1>
           <p className="text-xs text-[var(--sm-ink-muted)] sm:text-sm">
-            Speak, type, or drop a screenshot — SafeMonth checks your 12-month cash flow immediately.
+            {t("home.subtitle")}
           </p>
         </div>
         <button
@@ -630,7 +774,7 @@ export function HomeView({
           onClick={onOpenBehind}
           className="min-h-[36px] rounded-lg px-2 py-1 text-xs font-semibold text-[var(--accent-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         >
-          Missed a payment?
+          {t("home.missedPaymentLink")}
         </button>
       </div>
 
@@ -643,6 +787,7 @@ export function HomeView({
           {...(briefingNote?.provenance
             ? { narrativeProvenance: briefingNote.provenance }
             : {})}
+          {...(onOpenWishlist ? { onPlanWishlist: onOpenWishlist } : {})}
           onAction={handleBriefingAction}
           onDismiss={handleDismissBriefing}
         />
@@ -654,31 +799,33 @@ export function HomeView({
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs sm:text-sm">
             <span>
               <span className="font-medium text-[var(--sm-ink-muted)]">
-                Monthly Income:{" "}
+                {t("home.incomeLabel")}{" "}
               </span>
               <strong className="sm-num text-[var(--sm-ink)]">
-                {setup ? formatSenToRM(setup.incomeSen) : "Not set"}
+                {setup ? formatSenToRM(setup.incomeSen) : t("common.notSet")}
               </strong>
             </span>
             <span>
               <span className="font-medium text-[var(--sm-ink-muted)]">
-                Fixed Costs:{" "}
+                {t("home.fixedLabel")}{" "}
               </span>
               <strong className="sm-num text-[var(--sm-ink)]">
-                {setup ? formatSenToRM(setup.fixedCostsSen) : "Not set"}
+                {setup
+                  ? formatSenToRM(setup.fixedCostsSen)
+                  : t("common.notSet")}
               </strong>
             </span>
             <span>
               <span className="font-medium text-[var(--sm-ink-muted)]">
-                Buffer:{" "}
+                {t("home.bufferLabel")}{" "}
               </span>
               <strong className="sm-num text-[var(--sm-ink)]">
-                {setup ? formatSenToRM(setup.bufferSen) : "Not set"}
+                {setup ? formatSenToRM(setup.bufferSen) : t("common.notSet")}
               </strong>
             </span>
             {setup && (
               <span className="text-xs text-[var(--sm-ink-subtle)]">
-                Start {setup.startMonth}
+                {t("home.startLabel")} {setup.startMonth}
               </span>
             )}
           </div>
@@ -691,7 +838,7 @@ export function HomeView({
                 compact
                 onClick={onLoadSampleFixture}
               >
-                Load Sample Fixture F
+                {t("settings.loadFixtureF")}
               </Button>
             )}
             <Button
@@ -702,7 +849,7 @@ export function HomeView({
                 editingBudget ? setEditingBudget(false) : openBudgetEditor()
               }
             >
-              {editingBudget ? "Close" : "Edit budget"}
+              {editingBudget ? t("common.close") : t("home.editBudget")}
             </Button>
           </div>
         </div>
@@ -717,7 +864,7 @@ export function HomeView({
                 htmlFor="inline-income"
                 className="block text-[11px] font-semibold text-[var(--sm-ink-muted)]"
               >
-                Monthly Income (RM)
+                {t("home.incomeInputLabel")}
               </label>
               <input
                 id="inline-income"
@@ -734,7 +881,7 @@ export function HomeView({
                 htmlFor="inline-fixed"
                 className="block text-[11px] font-semibold text-[var(--sm-ink-muted)]"
               >
-                Fixed Costs (RM)
+                {t("home.fixedInputLabel")}
               </label>
               <input
                 id="inline-fixed"
@@ -751,7 +898,7 @@ export function HomeView({
                 htmlFor="inline-buffer"
                 className="block text-[11px] font-semibold text-[var(--sm-ink-muted)]"
               >
-                Buffer (RM)
+                {t("home.bufferInputLabel")}
               </label>
               <input
                 id="inline-buffer"
@@ -768,7 +915,7 @@ export function HomeView({
                 htmlFor="inline-start"
                 className="block text-[11px] font-semibold text-[var(--sm-ink-muted)]"
               >
-                Start Month
+                {t("home.startInputLabel")}
               </label>
               <input
                 id="inline-start"
@@ -782,7 +929,7 @@ export function HomeView({
             </div>
             <div className="flex items-end">
               <Button type="submit" variant="primary" compact className="w-full">
-                Save Budget
+                {t("home.saveBudget")}
               </Button>
             </div>
             {budgetError && (
@@ -814,7 +961,7 @@ export function HomeView({
         <form onSubmit={handleSubmitBar} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="home-intent-input" className="sr-only">
-              Speak, type a purchase or instalment plan, or drop a screenshot
+              {t("home.inputLabel")}
             </label>
             <input
               ref={intentInputRef}
@@ -822,7 +969,7 @@ export function HomeView({
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Speak, type (e.g. 4000 ringgit laptop for 1 year), or drop screenshots..."
+              placeholder={t("home.inputPlaceholder")}
               className="sm-input w-full min-w-0 sm:w-auto sm:flex-1 sm:basis-56"
             />
             <VoiceInputButton
@@ -838,9 +985,9 @@ export function HomeView({
             />
             <label
               htmlFor="home-screenshot-input"
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-3 py-2 text-xs font-semibold text-[var(--sm-ink)] hover:bg-[var(--sm-surface-soft)] focus-within:outline-none focus-within:ring-2 focus-within:ring-[var(--accent-primary)]"
+              className="inline-flex min-h-[44px] max-w-full cursor-pointer items-center justify-center rounded-xl border border-[var(--sm-border-strong)] bg-[var(--sm-surface)] px-3 py-2 text-center text-xs font-semibold leading-tight text-[var(--sm-ink)] hover:bg-[var(--sm-surface-soft)] focus-within:outline-none focus-within:ring-2 focus-within:ring-[var(--accent-primary)]"
             >
-              Screenshots (up to 4)
+              {t("screenshots.selectButton")}
               <input
                 id="home-screenshot-input"
                 type="file"
@@ -854,7 +1001,7 @@ export function HomeView({
               />
             </label>
             <Button type="submit" variant="primary" disabled={stage !== "idle"}>
-              {stage !== "idle" ? "Checking..." : "Check"}
+              {stage !== "idle" ? t("home.checkingBtn") : t("home.checkBtn")}
             </Button>
           </div>
 
@@ -862,10 +1009,10 @@ export function HomeView({
             <div className="space-y-2 rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] p-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-[var(--sm-ink)]">
-                  {UI_STRINGS.screenshots.quotaNotice(
+                  {t("screenshots.quotaNotice", [
                     queuedImages.length,
                     estimateBatchVisionCalls(queuedImages.length),
-                  )}
+                  ])}
                 </span>
                 <Button
                   type="button"
@@ -876,15 +1023,15 @@ export function HomeView({
                     setQueuedTruncatedCount(0);
                   }}
                 >
-                  {UI_STRINGS.screenshots.clearAll}
+                  {t("screenshots.clearAll")}
                 </Button>
               </div>
               <p className="text-[11px] text-[var(--sm-ink-muted)]">
-                {UI_STRINGS.screenshots.privacyNotice}
+                {t("sensitive.privacyLine")}
               </p>
               {queuedTruncatedCount > 0 && (
                 <p className="font-medium text-[var(--sm-amber-ink)]">
-                  {UI_STRINGS.screenshots.truncatedNotice(queuedTruncatedCount)}
+                  {t("screenshots.truncatedNotice", [queuedTruncatedCount])}
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
@@ -903,7 +1050,7 @@ export function HomeView({
                     </span>
                     <button
                       type="button"
-                      aria-label={`Remove ${img.label}`}
+                      aria-label={t("home.removeItemAria", [img.label])}
                       onClick={() =>
                         setQueuedImages((prev) =>
                           prev.filter((item) => item.id !== img.id),
@@ -921,9 +1068,9 @@ export function HomeView({
 
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-medium text-[var(--sm-ink-subtle)]">
-              Try:
+              {t("home.tryLabel")}
             </span>
-            {SAMPLE_PROMPTS.map((samplePrompt) => (
+            {samplePrompts.map((samplePrompt) => (
               <button
                 key={samplePrompt}
                 type="button"
@@ -944,7 +1091,7 @@ export function HomeView({
               }}
               className="max-w-full whitespace-normal rounded-full border border-[var(--accent-primary)]/40 bg-[var(--sm-accent-soft)]/40 px-2.5 py-1.5 text-left text-[11px] font-semibold text-[var(--accent-primary)] hover:border-[var(--accent-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
-              {UI_STRINGS.screenshots.sampleMultiLabel}
+              {t("screenshots.sampleMultiLabel")}
             </button>
           </div>
         </form>
@@ -958,14 +1105,14 @@ export function HomeView({
             <Mascot mood="thinking" size={28} />
             <span>
               {asrStage === "listening"
-                ? "Stage 1/3: Listening to your voice (ASR)..."
+                ? t("home.stageListening")
                 : asrStage === "transcribing"
-                  ? "Stage 1/3: Transcribing audio (ILMU ASR)..."
+                  ? t("home.stageTranscribing")
                   : stage === "reading"
                     ? queuedImages.length > 0 || screenshotBatchItems.length > 0
-                      ? "Stage 2/3: Reading screenshots (ILMU Vision)..."
-                      : "Stage 2/3: Parsing intent & figures (GLM)..."
-                    : "Stage 3/3: Checking 12-month math (Core Engine)..."}
+                      ? t("home.stageReadingVision")
+                      : t("home.stageReadingGlm")
+                    : t("home.stageCheckingEngine")}
             </span>
           </div>
         )}
@@ -1000,7 +1147,7 @@ export function HomeView({
                 [...plans, plan],
               ),
             );
-            setConfirmedSavedNotice(`Saved plan "${plan.name}" to your schedule.`);
+            setConfirmedSavedNotice(t("home.savedPlanNotice", [plan.name]));
           }}
           onConfirmAll={(confirmedPlans) => {
             if (onPlansBatchSaved) {
@@ -1013,7 +1160,7 @@ export function HomeView({
             setQueuedImages([]);
             setQueuedTruncatedCount(0);
             setConfirmedSavedNotice(
-              `Saved ${confirmedPlans.length} plan${confirmedPlans.length === 1 ? "" : "s"} to your schedule.`,
+              t("home.savedBatchNotice", [confirmedPlans.length]),
             );
           }}
           onRemoveItem={(itemId) =>
@@ -1040,6 +1187,8 @@ export function HomeView({
           batchPlans={batchPlans}
           truncatedCount={batchTruncatedCount}
           mode={mode}
+          asrProvenance={asrProvenance}
+          parserProvenance={batchProvenance}
           onConfirmBatchStartMonth={(startMonth) =>
             setBatchPlans((prev) => confirmBatchStartMonth(prev, startMonth))
           }
@@ -1055,7 +1204,7 @@ export function HomeView({
           onConfirmOne={(cardIndex, plan) => {
             onPlanSaved(plan);
             setBatchPlans((prev) => prev.filter((_, i) => i !== cardIndex));
-            setConfirmedSavedNotice(`Saved plan "${plan.name}" to your schedule.`);
+            setConfirmedSavedNotice(t("home.savedPlanNotice", [plan.name]));
           }}
           onConfirmAll={(confirmedPlans) => {
             if (onPlansBatchSaved) {
@@ -1065,11 +1214,12 @@ export function HomeView({
             }
             setBatchPlans([]);
             setBatchTruncatedCount(0);
+            setBatchProvenance(undefined);
             if (!intent) {
               setInputText("");
             }
             setConfirmedSavedNotice(
-              `Saved ${confirmedPlans.length} plan${confirmedPlans.length === 1 ? "" : "s"} to your schedule.`,
+              t("home.savedBatchNotice", [confirmedPlans.length]),
             );
           }}
           onRemoveCard={(cardIndex) =>
@@ -1078,6 +1228,7 @@ export function HomeView({
           onDismissBatch={() => {
             setBatchPlans([]);
             setBatchTruncatedCount(0);
+            setBatchProvenance(undefined);
             setSeparatedPurchaseNotice(null);
           }}
         />
@@ -1091,12 +1242,16 @@ export function HomeView({
             <VerdictResultPanel
               baselineSchedule={baselineSchedule}
               simulatedSchedule={livePreviewSchedule}
+              {...(activeSetup ? { bufferSen: activeSetup.bufferSen } : {})}
               {...(homeFixPreview?.purchase ?? previewPurchase
                 ? { purchase: (homeFixPreview?.purchase ?? previewPurchase)! }
                 : {})}
               isPreview
+              mode={mode}
               asrProvenance={asrProvenance}
-              parserProvenance={intent?.provenance}
+              parserProvenance={
+                intent?.provenance ?? batchProvenance ?? screenshotBatchProvenance
+              }
               fixResult={homeFixResult}
               fixBusy={homeFixBusy}
               onFixIt={() => void handleFixIt()}
@@ -1117,7 +1272,11 @@ export function HomeView({
               probabilities={probabilities}
               extraNotes={[
                 ...(intent?.assumptions.length
-                  ? [`Assumptions flagged: ${intent.assumptions.join("; ")}`]
+                  ? [
+                      t("verdict.assumptionsFlagged", [
+                        intent.assumptions.join("; "),
+                      ]),
+                    ]
                   : []),
               ]}
             />
@@ -1125,37 +1284,37 @@ export function HomeView({
             <Card radius="xl" className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
-                  Preview, nothing saved
+                  {t("common.previewBadge")}
                 </span>
               </div>
               <p className="text-base font-bold text-[var(--sm-ink)]">
-                {buildBaselineVerdict(null, false)}
+                {buildBaselineVerdict(null, false, t)}
               </p>
               <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] px-4 py-3 text-xs text-[var(--sm-ink-muted)]">
-                <span>Save your inline budget above to calculate all 12 months.</span>
+                <span>{t("home.setBudgetBanner")}</span>
                 <Button
                   type="button"
                   variant="secondary"
                   compact
                   onClick={openBudgetEditor}
                 >
-                  Set Budget
+                  {t("home.setBudgetBtn")}
                 </Button>
               </div>
               <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
                 <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
-                  See month by month
+                  {t("home.seeMonthByMonth")}
                 </summary>
                 <p className="mt-2 text-[var(--sm-ink-muted)]">
-                  Waiting for your monthly setup above.
+                  {t("home.waitingSetup")}
                 </p>
               </details>
               <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
                 <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
-                  How this was checked
+                  {t("verdict.howThisWasChecked")}
                 </summary>
                 <p className="mt-2 text-[var(--sm-ink-muted)]">
-                  All figures come deterministically from `@safemonth/core`.
+                  {t("home.allCoreNote")}
                 </p>
               </details>
             </Card>
@@ -1166,7 +1325,7 @@ export function HomeView({
               onClick={onNavigateOverview}
               className="min-h-[36px] rounded-lg px-2 py-1 text-xs font-semibold text-[var(--accent-primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
-              Open full Overview
+              {t("home.openOverview")}
             </button>
           </div>
           {homeFixResult && showHardshipLetter && (
@@ -1196,7 +1355,9 @@ export function HomeView({
                   setInputText("");
                   setQueuedImages([]);
                   setQueuedTruncatedCount(0);
-                  setConfirmedSavedNotice(`Saved plan "${plan.name}" to your schedule.`);
+                  setConfirmedSavedNotice(
+                    t("home.savedPlanNotice", [plan.name]),
+                  );
                 }}
                 onCancelToManual={() => setIntent(null)}
               />
@@ -1205,12 +1366,12 @@ export function HomeView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-bold text-[var(--sm-ink)]">
-                      Live Draft
+                      {t("home.liveDraftTitle")}
                     </h2>
                     <p className="text-xs text-[var(--sm-ink-muted)]">
                       {intent.kind === "purchase"
-                        ? "Purchase preview — nothing is saved to your plans."
-                        : "Clarify whether this is a new purchase or existing plan."}
+                        ? t("home.purchasePreviewSub")
+                        : t("home.clarifySub")}
                     </p>
                   </div>
                   <Button
@@ -1219,15 +1380,17 @@ export function HomeView({
                     compact
                     onClick={() => setIntent(null)}
                   >
-                    Clear
+                    {t("common.clear")}
                   </Button>
                 </div>
 
                 <dl className="grid grid-cols-2 gap-2.5 text-xs">
                   <div className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] p-2.5">
-                    <dt className="text-[var(--sm-ink-muted)]">Item</dt>
+                    <dt className="text-[var(--sm-ink-muted)]">
+                      {t("home.itemLabel")}
+                    </dt>
                     <dd className="mt-0.5 font-bold text-[var(--sm-ink)]">
-                      {intent.fields.name.value ?? "Missing"}
+                      {intent.fields.name.value ?? t("common.missing")}
                     </dd>
                   </div>
                   <div
@@ -1237,11 +1400,13 @@ export function HomeView({
                         : "border-[var(--sm-border)] bg-[var(--sm-surface-soft)]"
                     }`}
                   >
-                    <dt className="text-[var(--sm-ink-muted)]">Amount</dt>
+                    <dt className="text-[var(--sm-ink-muted)]">
+                      {t("home.amountLabel")}
+                    </dt>
                     <dd className="sm-num mt-0.5 font-bold text-[var(--sm-ink)]">
                       {intent.fields.amountSen.value !== null
                         ? formatSenToRM(intent.fields.amountSen.value)
-                        : "Missing"}
+                        : t("common.missing")}
                     </dd>
                   </div>
                   <div
@@ -1251,15 +1416,17 @@ export function HomeView({
                         : "border-[var(--sm-border)] bg-[var(--sm-surface-soft)]"
                     }`}
                   >
-                    <dt className="text-[var(--sm-ink-muted)]">Method &amp; Term</dt>
+                    <dt className="text-[var(--sm-ink-muted)]">
+                      {t("home.methodTermLabel")}
+                    </dt>
                     <dd className="sm-num mt-0.5 font-bold text-[var(--sm-ink)]">
                       {intent.fields.method.value === "cash"
-                        ? "Cash"
+                        ? t("home.cashLabel")
                         : intent.fields.method.value === "instalment"
                           ? intent.fields.n.value
-                            ? `${intent.fields.n.value} months`
-                            : "Instalment (? months)"
-                          : "Missing"}
+                            ? t("home.monthsLabel", [intent.fields.n.value])
+                            : t("home.instalmentUnknown")
+                          : t("common.missing")}
                     </dd>
                   </div>
                   <div
@@ -1270,10 +1437,13 @@ export function HomeView({
                     }`}
                   >
                     <dt className="text-[var(--sm-ink-muted)]">
-                      Start Month {intent.fields.month.flagged ? "(flagged)" : ""}
+                      {t("home.startMonthLabel")}{" "}
+                      {intent.fields.month.flagged
+                        ? t("home.flaggedTag")
+                        : ""}
                     </dt>
                     <dd className="sm-num mt-0.5 font-bold text-[var(--sm-ink)]">
-                      {intent.fields.month.value ?? "Missing"}
+                      {intent.fields.month.value ?? t("common.missing")}
                     </dd>
                   </div>
                 </dl>
@@ -1281,7 +1451,9 @@ export function HomeView({
                 {intent.assumptions.length > 0 && (
                   <Notice tone="warning">
                     <span className="text-xs font-medium">
-                      Flagged defaults: {intent.assumptions.join(" · ")}
+                      {t("home.flaggedDefaults", [
+                        intent.assumptions.join(" · "),
+                      ])}
                     </span>
                   </Notice>
                 )}
@@ -1307,10 +1479,12 @@ export function HomeView({
                     <div className="flex gap-2">
                       <input
                         type="text"
-                        aria-label={`Answer for ${activeQuestion.field}`}
+                        aria-label={t("home.answerForAria", [
+                          activeQuestion.field,
+                        ])}
                         value={customChipAnswer}
                         onChange={(e) => setCustomChipAnswer(e.target.value)}
-                        placeholder="Or type another value"
+                        placeholder={t("home.typeOtherValue")}
                         className="sm-input min-w-0 flex-1 text-xs"
                       />
                       <Button
@@ -1321,7 +1495,7 @@ export function HomeView({
                           handleTapChip(activeQuestion.field, customChipAnswer)
                         }
                       >
-                        Apply
+                        {t("common.apply")}
                       </Button>
                     </div>
                   </Card>
@@ -1331,12 +1505,10 @@ export function HomeView({
           ) : (
             <Card tone="soft" radius="xl" className="space-y-2">
               <h2 className="text-base font-bold text-[var(--sm-ink)]">
-                Quick Draft &amp; Guidance
+                {t("home.quickDraftTitle")}
               </h2>
               <p className="text-xs leading-relaxed text-[var(--sm-ink-muted)]">
-                Ask about any upcoming purchase in English, Bahasa Melayu, or Manglish, or
-                upload a BNPL screenshot. Missing required fields appear as one-tap chips
-                here — nothing is saved without your explicit confirmation.
+                {t("home.quickDraftGuidance")}
               </p>
             </Card>
           )}

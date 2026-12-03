@@ -50,7 +50,7 @@
   --sm-shadow-card: 0 1px 4px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
   --sm-shadow-hero: 0 8px 24px -8px rgba(15, 118, 110, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
 
-  --sm-font-sans: ui-sans-serif, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --sm-font-sans: ui-sans-serif, "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, "Noto Sans", "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", "Latha", "Nirmala UI", "Noto Sans Tamil", "Noto Sans Sinhala", sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {

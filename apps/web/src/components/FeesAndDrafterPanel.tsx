@@ -10,6 +10,7 @@ import {
 import feeKb from "../../../../data/fee-knowledge-base.json";
 import type { AppMode } from "../auth/AuthControls";
 import { formatSenToRM } from "../format";
+import { useT } from "../i18n";
 import { createSampleRouting } from "../sample/sampleFlow";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { Button, Card, Notice } from "./ui";
@@ -35,6 +36,7 @@ export function FeeCheckerCard({
   planName,
   onClose,
 }: FeeCheckerCardProps) {
+  const t = useT();
   const [termsText, setTermsText] = useState("");
   const [feeResult, setFeeResult] = useState<FeeAnalysisResult | null>(
     initialFeeResult,
@@ -47,11 +49,11 @@ export function FeeCheckerCard({
     const activeRouting =
       mode === "sample" ? createSampleRouting("fees") : routing;
     if (!activeRouting) {
-      setFeeError("Switch to Sample mode or sign in for Live mode.");
+      setFeeError(t("fees.errAuth"));
       return;
     }
     if (!termsText.trim()) {
-      setFeeError("Paste terms text first.");
+      setFeeError(t("fees.errEmpty"));
       return;
     }
 
@@ -64,7 +66,7 @@ export function FeeCheckerCard({
       });
       setFeeResult(res);
     } catch {
-      setFeeError("Could not analyze terms right now.");
+      setFeeError(t("fees.errAnalyze"));
     } finally {
       setFeeBusy(false);
     }
@@ -75,15 +77,17 @@ export function FeeCheckerCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-lg font-bold text-[var(--sm-ink)]">
-            {planName ? `Terms Fee Flags — ${planName}` : "Terms Fee Flags"}
+            {planName
+              ? t("fees.titleWithPlan", [planName])
+              : t("fees.title")}
           </h2>
           <p className="mt-1 text-xs text-[var(--sm-ink-muted)]">
-            Checks prove the text exists, not that the model understood it.
+            {t("fees.proofNote")}
           </p>
         </div>
         {onClose && (
           <Button type="button" variant="ghost" compact onClick={onClose}>
-            Close
+            {t("common.close")}
           </Button>
         )}
       </div>
@@ -91,7 +95,7 @@ export function FeeCheckerCard({
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-medium text-[var(--sm-ink-muted)]">
-            Paste your plan&apos;s Terms &amp; Conditions text below
+            {t("fees.pastePrompt")}
           </span>
           <button
             type="button"
@@ -101,15 +105,15 @@ export function FeeCheckerCard({
             }}
             className="rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--sm-ink-muted)] hover:border-[var(--sm-border-strong)] hover:text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sm-accent)]"
           >
-            Try sample T&amp;C
+            {t("fees.trySampleBtn")}
           </button>
         </div>
         <textarea
           rows={4}
-          aria-label="Terms and conditions text"
+          aria-label={t("fees.termsAria")}
           value={termsText}
           onChange={(e) => setTermsText(e.target.value)}
-          placeholder="e.g. A late payment fee of RM10 applies if payment is received after the due date."
+          placeholder={t("fees.placeholder")}
           className="sm-input w-full resize-y"
         />
         <Button
@@ -119,7 +123,7 @@ export function FeeCheckerCard({
           disabled={feeBusy || !termsText.trim()}
           onClick={handleAnalyzeFees}
         >
-          {feeBusy ? "Checking clauses..." : "Flag Fees in Terms"}
+          {feeBusy ? t("fees.checkingBtn") : t("fees.analyzeBtn")}
         </Button>
         {feeError && <Notice tone="error">{feeError}</Notice>}
       </div>
@@ -146,7 +150,7 @@ export function FeeCheckerCard({
               </div>
               <p className="mt-1.5 text-[var(--sm-ink-muted)]">
                 <span className="font-semibold text-[var(--sm-ink)]">
-                  Condition:{" "}
+                  {t("fees.conditionLabel")}{" "}
                 </span>
                 {fee.condition}
               </p>
@@ -157,8 +161,7 @@ export function FeeCheckerCard({
           ))}
           {feeResult.rejectedFees.length > 0 && (
             <Notice tone="warning">
-              Rejected {feeResult.rejectedFees.length} unverified fee claim(s)
-              whose quote or figure did not match the pasted text.
+              {t("fees.rejectedNote", [feeResult.rejectedFees.length])}
             </Notice>
           )}
         </div>
@@ -190,6 +193,7 @@ export function HardshipLetterCard({
   initialDraftProvenance,
   onClose,
 }: HardshipLetterCardProps) {
+  const t = useT();
   const [issuer, setIssuer] = useState("");
   const [draftText, setDraftText] = useState(initialDraftText);
   const [draftNote, setDraftNote] = useState<string | null>(null);
@@ -203,13 +207,13 @@ export function HardshipLetterCard({
     setDraftNote(null);
     setCopiedNotice(false);
     if (!setup) {
-      setDraftNote("Apply Monthly Setup first so schedule figures exist.");
+      setDraftNote(t("drafter.errSetup"));
       return;
     }
     const activeRouting =
       mode === "sample" ? createSampleRouting("drafter") : routing;
     if (!activeRouting) {
-      setDraftNote("Switch to Sample mode or sign in for Live mode.");
+      setDraftNote(t("drafter.errAuth"));
       return;
     }
 
@@ -225,11 +229,11 @@ export function HardshipLetterCard({
       setDraftProvenance(res.provenance);
       setDraftNote(
         res.usedFallbackTemplate
-          ? "Generated from deterministic engine template (ungrounded model output rejected)."
-          : "Grounded against verified schedule figures. Edit before copying.",
+          ? t("drafter.noteFallback")
+          : t("drafter.noteGrounded"),
       );
     } catch {
-      setDraftNote("Could not generate draft right now.");
+      setDraftNote(t("drafter.errDraft"));
     } finally {
       setDraftBusy(false);
     }
@@ -252,16 +256,15 @@ export function HardshipLetterCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="text-lg font-bold text-[var(--sm-ink)]">
-            Hardship / Restructuring Request Drafter
+            {t("drafter.title")}
           </h3>
           <p className="mt-1 text-xs text-[var(--sm-ink-muted)]">
-            Review and edit the draft below before copying. SafeMonth never sends
-            messages for you.
+            {t("drafter.subtitle")}
           </p>
         </div>
         {onClose && (
           <Button type="button" variant="ghost" compact onClick={onClose}>
-            Close
+            {t("common.close")}
           </Button>
         )}
       </div>
@@ -271,7 +274,7 @@ export function HardshipLetterCard({
           type="text"
           value={issuer}
           onChange={(e) => setIssuer(e.target.value)}
-          placeholder="Issuer name (optional)"
+          placeholder={t("drafter.issuerPlaceholder")}
           className="sm-input min-w-0 flex-1 basis-48"
         />
         <Button
@@ -281,7 +284,7 @@ export function HardshipLetterCard({
           disabled={draftBusy}
           onClick={handleDraftLetter}
         >
-          {draftBusy ? "Drafting..." : "Draft Restructuring Letter"}
+          {draftBusy ? t("drafter.draftingBtn") : t("drafter.draftBtn")}
         </Button>
       </div>
 
@@ -298,13 +301,13 @@ export function HardshipLetterCard({
 
       <textarea
         rows={6}
-        aria-label="Editable restructuring letter draft"
+        aria-label={t("drafter.letterAria")}
         value={draftText}
         onChange={(e) => {
           setDraftText(e.target.value);
           setCopiedNotice(false);
         }}
-        placeholder="Your grounded draft will appear here for editing..."
+        placeholder={t("drafter.placeholder")}
         className="sm-input w-full resize-y leading-relaxed"
       />
 
@@ -316,11 +319,11 @@ export function HardshipLetterCard({
           disabled={!draftText.trim()}
           onClick={handleCopy}
         >
-          Copy Edited Draft
+          {t("drafter.copyBtn")}
         </Button>
         {copiedNotice && (
           <span className="text-xs font-semibold text-[var(--sm-green-ink)]">
-            Copied to clipboard.
+            {t("common.copied")}
           </span>
         )}
       </div>

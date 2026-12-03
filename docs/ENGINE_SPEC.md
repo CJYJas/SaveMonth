@@ -107,6 +107,19 @@ Pure helpers in `packages/core/src/insights.ts` and `packages/core/src/briefing.
   - `BRIEF-02`: no plans -> `status: "empty"`, `redMonths: []`, `amberMonths: []`, `peakStack: null`, `instalmentFreeFrom: null`.
   - `BRIEF-03`: Fixture F + Plan `C` (`30000 × 1` from `2027-01`): `2027-01` net `−10000` -> `status: "shortfall"`, `redMonths: ["2027-01"]`, `amberMonths: ["2027-02"]`, `tightest: { month: "2027-01", netSen: -10000 }`, `peakStack: { month: "2027-01", planIds: ["A", "B", "C"], plansOutflowSen: 160000, incomeShareTenthsPct: 400 }`, `instalmentFreeFrom: "2027-04"`.
 
-## Batch Plan Outflow Preview (`BATCH-01`)
+## Locale months & multilingual formatting (`LOCALE-xx`)
+Pure helper `packages/ai/src/validators/localeMonths.ts` (no core edits, no `Date`/locale state in core):
+- `buildLocaleMonthTables()` returns, for each supported language (`en`, `ms`, `zh`, `ta`), the 12 month names from `Intl.DateTimeFormat(tag, { month: "long" })` plus short forms, with the chosen Intl tags: `en` → `en-MY`, `ms` → `ms-MY`, `zh` → `zh-Hans-MY` (simplified; bare `zh` maximises to `zh-Hans-CN` and both render identical simplified month names), `ta` → `ta-MY`.
+- `matchLocaleMonth(text)` maps any of these names (case-insensitive) back to a month number 1–12, returning `null` on no match. Never edits `core/normaliser.ts` (EN+MS map stays as is).
+- `LOCALE-01`: for each language, each of the 12 months: format (index → name via `Intl`) then `matchLocaleMonth(name)` round-trips to the original month number. Any failure stops the slice.
+- `LOCALE-02` (fixture F invariant): `buildSchedule` output for fixture F is language-independent — identical `netSen` and `status` arrays regardless of the active UI language (the engine never reads locale state).
+
+## App-wide multilingual switch (`I18N-xx`)
+- Languages config (`apps/web/src/i18n/config.ts`, not hard-coded in components): `en` (full), `ms` (full), `zh` (beta), `ta` (beta), plus `auto` (matches the user's latest input). Each entry carries per-role capability flags (`reader`, `agent`, `constraints`, `fees`, `drafter`, `transcribe`, `wishlist`) defaulting to `false` until the probe sets them; beta languages show a `Beta` label in the switcher and Settings.
+- `t(key, params)` helper; one strings file per language (`apps/web/src/i18n/{en,ms,zh,ta}.ts`); keys typed from `en.ts` (missing key = compile error). A missing key in another language falls back to English at runtime with a dev-only console warning.
+- `sensitive` section (legal/safety strings — privacy line, "proposals, not agreed arrangements" notice, AKPK text, confirm-card warnings) falls back to ENGLISH for any language whose `reviewed` flag for that section is `false`.
+- Default English; `navigator.language` starting with `"ms"` defaults to Bahasa Melayu. Persisted in IndexedDB local store only (never a server). `<html lang>` updated on change. Switching mid-flow resets nothing and keeps all numbers identical (numbers come from core and are formatted as digits `RM1,200.00` in every language).
+- System font stack only, with script fallbacks for Chinese and Tamil; 360px layout must not overflow or clip with long Tamil strings.
+
 Previewing combined unconfirmed batch plans calls `buildSchedule(setup, [...existingPlans, ...previewBatchPlans])` with no changes to `engine.ts`:
 - `BATCH-01` (start `2026-12`, no existing plans, batch `9000 × 3`, `15000 × 5`, `8000 × 2` starting `2026-12`): monthly `plansOutflowSen` = `2026-12`: `32000`, `2027-01`: `32000`, `2027-02`: `24000`, `2027-03`: `15000`, `2027-04`: `15000`, `2027-05` onward: `0`.

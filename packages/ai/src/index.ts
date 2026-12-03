@@ -150,6 +150,21 @@ export {
 } from "./validators/grounding";
 
 export {
+  buildLocaleMonthTables,
+  matchLocaleMonth,
+  SUPPORTED_LANGUAGES,
+  type SupportedLanguage,
+} from "./validators/localeMonths";
+
+export {
+  buildOutputLanguageSuffix,
+  detectLanguageFromText,
+  isOutputLanguage,
+  resolveOutputLanguage,
+  type OutputLanguage,
+} from "./validators/language";
+
+export {
   AgentActionSchema,
   FIX_RED_MONTH_TOOLS,
   runFixRedMonthAgent,
@@ -206,3 +221,21 @@ export {
   type DraftBriefingNoteRequest,
   type DraftBriefingNoteResult,
 } from "./briefing";
+
+export {
+  WISHLIST_JSON_SCHEMA,
+  WISHLIST_PROMPT_VERSION,
+  WISHLIST_SYSTEM_PROMPT,
+} from "./prompts/wishlist";
+
+export {
+  buildWishlistTemplateNote,
+  draftWishlistNote,
+  MAX_WISHLIST_PARSED_ITEMS,
+  parseWishlist,
+  type DraftWishlistNoteRequest,
+  type DraftWishlistNoteResult,
+  type ParsedWishlistItem,
+  type ParseWishlistRequest,
+  type ParseWishlistResult,
+} from "./wishlistParser";
