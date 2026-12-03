@@ -109,6 +109,10 @@ export const en = {
     quickDemoSafetyNet: "Quick Demo Safety Net",
     sampleOfflineNote: "Sample mode runs offline without login or API keys.",
     saveError: "Could not save changes to local browser storage.",
+    sampleTempBanner:
+      "Sample mode: changes are temporary in memory and will not be saved unless you sign in.",
+    signInToSaveNotice:
+      "Sign in to save your budget and plans to this device.",
   },
   auth: {
     accessModeLabel: "Access Mode:",
@@ -117,6 +121,16 @@ export const en = {
       "Live AI sign-in is not configured (VITE_CLERK_PUBLISHABLE_KEY unset). Local planning and IndexedDB storage continue without login.",
     sampleFooterText: "Sample mode works without login.",
     liveFooterText: "Sign in with Clerk for live AI quota.",
+  },
+  signIn: {
+    title: "Sign in to SafeMonth",
+    subtitle:
+      "Sign in to run Live AI voice, screenshot, and advisor checks, or try offline Sample mode right away.",
+    primaryCta: "Sign in",
+    trySampleCta: "Try offline Sample mode",
+    checkingSession: "Checking sign-in status…",
+    footerNote:
+      "Your plans and schedules stay on your device. Sign-in is used only for daily Live AI call quota.",
   },
   briefing: {
     ariaLabel: "Proactive cash-flow briefing",
@@ -253,6 +267,8 @@ export const en = {
     demoHeading: "Demo Rehearsal (Offline Sample Mode)",
     demoSubtitle: "Runs the full flow without login or network calls.",
     storageHeading: "Storage",
+    sampleStorageBlocked:
+      "Saving to device storage is disabled in Sample mode or while signed out. Sign in to persist plans.",
     loadFixtureF: "Load Full Fixture F",
     loadSampleSetup: "Load Sample Setup",
     evalSlide: "Eval slide",

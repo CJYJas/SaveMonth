@@ -107,6 +107,10 @@ export const ms: StringsTable = {
     quickDemoSafetyNet: "Jaring Keselamatan Demo Pantas",
     sampleOfflineNote: "Mod sampel berjalan luar talian tanpa log masuk atau kunci API.",
     saveError: "Tidak dapat menyimpan perubahan ke storan pelayar tempatan.",
+    sampleTempBanner:
+      "Mod sampel: perubahan bersifat sementara dalam memori dan tidak akan disimpan melainkan anda log masuk.",
+    signInToSaveNotice:
+      "Log masuk untuk menyimpan bajet dan rancangan anda ke peranti ini.",
   },
   auth: {
     accessModeLabel: "Mod Akses:",
@@ -116,6 +120,16 @@ export const ms: StringsTable = {
       "Log masuk AI Langsung belum dikonfigurasikan (VITE_CLERK_PUBLISHABLE_KEY tiada). Perancangan tempatan dan storan IndexedDB diteruskan tanpa log masuk.",
     sampleFooterText: "Mod sampel berfungsi tanpa log masuk.",
     liveFooterText: "Log masuk dengan Clerk untuk kuota AI langsung.",
+  },
+  signIn: {
+    title: "Log masuk ke SafeMonth",
+    subtitle:
+      "Log masuk untuk menggunakan pembaca suara, tangkap layar, dan penasihat AI Langsung, atau cuba Mod Sampel luar talian serta-merta.",
+    primaryCta: "Log masuk",
+    trySampleCta: "Cuba Mod Sampel luar talian",
+    checkingSession: "Menyemak status log masuk…",
+    footerNote:
+      "Rancangan dan jadual kekal di peranti anda. Log masuk hanya digunakan untuk kuota panggilan AI Langsung harian.",
   },
   briefing: {
     ariaLabel: "Taklimat proaktif aliran tunai",
@@ -246,6 +260,8 @@ export const ms: StringsTable = {
     demoHeading: "Latihan Demo (Mod Sampel Luar Talian)",
     demoSubtitle: "Menjalankan aliran penuh tanpa log masuk atau panggilan rangkaian.",
     storageHeading: "Storan",
+    sampleStorageBlocked:
+      "Penyimpanan ke peranti dilumpuhkan dalam Mod Sampel atau semasa log keluar. Log masuk untuk menyimpan rancangan.",
     loadFixtureF: "Muat Fixture F Penuh",
     loadSampleSetup: "Muat Persediaan Sampel",
     evalSlide: "Slaid eval",

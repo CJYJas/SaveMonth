@@ -6,6 +6,7 @@ interface StorageControlsProps {
   storageStatus: "loading" | "empty" | "locked" | "ready" | "error";
   isEncrypted: boolean;
   errorMessage: string | null;
+  persistenceBlocked?: boolean | undefined;
   onUnlock: (passphrase: string) => Promise<void>;
   onEnableEncryption: (passphrase: string) => Promise<void>;
   onDisableEncryption: () => Promise<void>;
@@ -16,6 +17,7 @@ export function StorageControls({
   storageStatus,
   isEncrypted,
   errorMessage,
+  persistenceBlocked = false,
   onUnlock,
   onEnableEncryption,
   onDisableEncryption,
@@ -114,14 +116,20 @@ export function StorageControls({
           <span className="font-semibold text-[var(--sm-ink)]">
             {t("storage.deviceStorageLabel")}{" "}
           </span>
-          {t("storage.savedAuto")}{" "}
-          <span className="font-semibold text-[var(--sm-ink)]">
-            {isEncrypted ? t("storage.encryptedOn") : t("storage.encryptedOff")}
-          </span>
+          {persistenceBlocked ? (
+            <span>{t("settings.sampleStorageBlocked")}</span>
+          ) : (
+            <>
+              {t("storage.savedAuto")}{" "}
+              <span className="font-semibold text-[var(--sm-ink)]">
+                {isEncrypted ? t("storage.encryptedOn") : t("storage.encryptedOff")}
+              </span>
+            </>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isEncrypted && (
+          {!persistenceBlocked && isEncrypted && (
             <Button
               type="button"
               variant="secondary"
@@ -144,7 +152,7 @@ export function StorageControls({
         </div>
       </div>
 
-      {!isEncrypted && (
+      {!persistenceBlocked && !isEncrypted && (
         <form
           onSubmit={handleEnableEncryption}
           className="flex flex-wrap items-center gap-2.5 border-t border-[var(--sm-border)] pt-3"

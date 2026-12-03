@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ClerkProvider, useAuth } from "@clerk/clerk-react";
 import {
   buildSchedule,
   type Plan,
@@ -23,9 +24,13 @@ import {
 import {
   type AppMode,
   AuthControls,
+  canPersistToDevice,
+  ClerkMountedContext,
+  isClerkGateEnabled,
   isDevBypassEnabled,
   type TokenGetter,
 } from "./auth/AuthControls";
+import { SignInLanding } from "./auth/SignInLanding";
 import {
   AppShell,
   type AppTab,
@@ -35,7 +40,7 @@ import {
 } from "./components/layout/AppShell";
 import { nextPlanId } from "./components/PlanForm";
 import { StorageControls } from "./components/StorageControls";
-import { Button, Card, Mascot } from "./components/ui";
+import { Button, Card, Mascot, Notice } from "./components/ui";
 import { AdvisorView } from "./components/views/AdvisorView";
 import { BehindView } from "./components/views/BehindView";
 import { DashboardView } from "./components/views/DashboardView";
@@ -76,42 +81,80 @@ import {
 } from "./i18n/persist";
 import { LanguageSwitcher } from "./components/LanguageSwitcher";
 
-export function App() {
-  const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
-  const devBypassAuth = isDevBypassEnabled(import.meta.env);
+export interface AppProps {
+  publishableKeyOverride?: string | undefined;
+  devBypassOverride?: boolean | undefined;
+  clerkAuthOverride?: { isLoaded: boolean; isSignedIn: boolean } | undefined;
+  signInCtaSlotOverride?: ReactNode | undefined;
+  headerAuthOverride?: ReactNode | undefined;
+  localStoreOverride?: LocalStorageService | undefined;
+}
 
-  const [mode, setMode] = useState<AppMode>(
-    publishableKey || devBypassAuth ? "live" : "sample",
-  );
-  const [language, setLanguage] = useState<AppLanguage>(() =>
-    typeof window !== "undefined"
-      ? resolveInitialLanguage(
-          readStoredLanguageSync(),
-          typeof navigator !== "undefined"
-            ? navigator.language
-            : undefined,
-        )
-      : "en",
-  );
-  const t = useMemo(() => createTranslator(language), [language]);
+interface AppSharedUiProps {
+  publishableKey: string | undefined;
+  devBypassAuth: boolean;
+  clerkGateEnabled: boolean;
+  initialMode: AppMode;
+  clerkSignedIn?: boolean;
+  language: AppLanguage;
+  letterLanguage: "en" | "ms";
+  theme: ThemeMode;
+  t: ReturnType<typeof createTranslator>;
+  onLanguageChange: (next: AppLanguage) => void;
+  onLetterLanguageChange: (next: "en" | "ms") => void;
+  onToggleTheme: () => void;
+  onReturnToSignIn?: (() => void) | undefined;
+  headerAuthOverride?: ReactNode | undefined;
+  localStoreOverride?: LocalStorageService | undefined;
+}
 
-  const handleLanguageChange = useCallback((next: AppLanguage) => {
-    setLanguage(next);
-    writeStoredLanguageSync(next);
-    applyDocumentLanguage(next);
-  }, []);
-
-  const [letterLanguage, setLetterLanguage] = useState<"en" | "ms">(() => {
-    const stored = readStoredLanguageSync();
-    return stored === "ms" ? "ms" : "en";
+function AppContent({
+  publishableKey,
+  devBypassAuth,
+  clerkGateEnabled,
+  initialMode,
+  clerkSignedIn,
+  language,
+  letterLanguage,
+  theme,
+  t,
+  onLanguageChange,
+  onLetterLanguageChange,
+  onToggleTheme,
+  onReturnToSignIn,
+  headerAuthOverride,
+  localStoreOverride,
+}: AppSharedUiProps) {
+  const [mode, setMode] = useState<AppMode>(initialMode);
+  const [authSavePrompt, setAuthSavePrompt] = useState(false);
+  const clerkSignedInActive = Boolean(clerkSignedIn);
+  const persistenceAllowed = canPersistToDevice({
+    mode,
+    clerkSignedIn: clerkSignedInActive,
+    devBypassAuth,
   });
-  const handleLetterLanguageChange = useCallback((next: "en" | "ms") => {
-    setLetterLanguage(next);
-  }, []);
-
+  const canReadDeviceStorage = clerkSignedInActive || devBypassAuth;
+  const prevClerkSignedInRef = useRef(clerkSignedIn);
   useEffect(() => {
-    applyDocumentLanguage(language);
-  }, [language]);
+    if (!prevClerkSignedInRef.current && clerkSignedIn) {
+      setMode("live");
+      setAuthSavePrompt(false);
+    }
+    prevClerkSignedInRef.current = clerkSignedIn;
+  }, [clerkSignedIn]);
+
+  function handleModeChange(nextMode: AppMode) {
+    setAuthSavePrompt(false);
+    if (nextMode === "live" && clerkGateEnabled && !clerkSignedInActive) {
+      if (onReturnToSignIn) {
+        onReturnToSignIn();
+      } else {
+        setAuthSavePrompt(true);
+      }
+      return;
+    }
+    setMode(nextMode);
+  }
   const tokenGetterRef = useRef<TokenGetter | null>(null);
   const [hasLiveAuth, setHasLiveAuth] = useState(false);
   const handleTokenGetterChange = useCallback((getter: TokenGetter | null) => {
@@ -126,9 +169,8 @@ export function App() {
     [],
   );
   const [proxyStatus, setProxyStatus] = useState<ProxyReachability>(
-    publishableKey || devBypassAuth ? "checking" : "sample",
+    initialMode === "live" ? "checking" : "sample",
   );
-  const [theme, setTheme] = useState<ThemeMode>(() => resolveInitialTheme());
   const [activeTab, setActiveTab] = useState<AppTab>(() =>
     typeof window !== "undefined"
       ? tabFromPathname(window.location.pathname)
@@ -159,13 +201,22 @@ export function App() {
   const [fallbackEnabled, setFallbackEnabled] = useState(false);
   const [manualNotice, setManualNotice] = useState<string | null>(null);
   const storageRef = useRef<LocalStorageService | null>(null);
-  if (!storageRef.current) {
-    storageRef.current = createLocalStorage();
+  if (localStoreOverride) {
+    storageRef.current = localStoreOverride;
+  } else if (!storageRef.current) {
+    storageRef.current =
+      typeof indexedDB !== "undefined"
+        ? createLocalStorage()
+        : createLocalStorage({
+            get: async () => undefined,
+            set: async () => {},
+            clear: async () => {},
+          });
   }
 
   const [storageStatus, setStorageStatus] = useState<
     "loading" | "empty" | "locked" | "ready" | "error"
-  >("loading");
+  >(canReadDeviceStorage ? "loading" : "empty");
   const [activePassphrase, setActivePassphrase] = useState<string | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -186,10 +237,6 @@ export function App() {
   const [simulating, setSimulating] = useState(false);
   const workerRef = useRef<Worker | null>(null);
   const workerSeqRef = useRef(0);
-
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
 
   useEffect(() => {
     if (mode !== "live") {
@@ -243,6 +290,11 @@ export function App() {
   );
 
   useEffect(() => {
+    if (!canReadDeviceStorage) {
+      setStorageStatus("empty");
+      setStorageError(null);
+      return;
+    }
     let cancelled = false;
     storageRef.current?.load().then((result) => {
       if (cancelled) return;
@@ -265,13 +317,19 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [canReadDeviceStorage]);
 
   async function persistState(
     nextSetup: Setup | null,
     nextPlans: Plan[],
     passphrase: string | null = activePassphrase,
   ) {
+    if (!persistenceAllowed) {
+      if (mode === "live" && !clerkSignedInActive && !devBypassAuth) {
+        setAuthSavePrompt(true);
+      }
+      return;
+    }
     try {
       await storageRef.current?.save(
         { setup: nextSetup, plans: nextPlans },
@@ -285,6 +343,10 @@ export function App() {
   }
 
   async function handleUnlock(passphrase: string) {
+    if (!canReadDeviceStorage) {
+      setAuthSavePrompt(true);
+      return;
+    }
     const res = await storageRef.current?.unlock(passphrase);
     if (!res) return;
     if (!res.ok) {
@@ -299,17 +361,31 @@ export function App() {
   }
 
   async function handleEnableEncryption(passphrase: string) {
+    if (!persistenceAllowed) {
+      if (mode === "live" && !clerkSignedInActive && !devBypassAuth) {
+        setAuthSavePrompt(true);
+      }
+      return;
+    }
     setActivePassphrase(passphrase);
     await persistState(setup, plans, passphrase);
   }
 
   async function handleDisableEncryption() {
+    if (!persistenceAllowed) {
+      if (mode === "live" && !clerkSignedInActive && !devBypassAuth) {
+        setAuthSavePrompt(true);
+      }
+      return;
+    }
     setActivePassphrase(null);
     await persistState(setup, plans, null);
   }
 
   async function handleClearData() {
-    await storageRef.current?.clear();
+    if (canReadDeviceStorage && persistenceAllowed) {
+      await storageRef.current?.clear();
+    }
     setActivePassphrase(null);
     setSetup(null);
     setPlans([]);
@@ -340,12 +416,6 @@ export function App() {
     setSolverPreview(null);
     void persistState(SAMPLE_FIXTURE_SETUP, SAMPLE_FIXTURE_PLANS);
     navigateToTab("overview");
-  }
-
-  function handleToggleTheme() {
-    const next: ThemeMode = theme === "dark" ? "light" : "dark";
-    setTheme(next);
-    setThemePreference(next);
   }
 
   const baselineSchedule = setup ? buildSchedule(setup, plans) : null;
@@ -455,31 +525,71 @@ export function App() {
     ) : undefined;
 
   return (
-    <I18nProvider value={t}>
-      <AppShell
-        activeTab={activeTab}
-        onTabChange={navigateToTab}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
-        mode={mode}
-        proxyStatus={proxyStatus}
-        badges={navBadges}
-        sidebarFooter={sidebarFooter}
-        language={language}
-        onLanguageChange={handleLanguageChange}
-        t={t}
-        headerAuth={
+    <AppShell
+      activeTab={activeTab}
+      onTabChange={navigateToTab}
+      theme={theme}
+      onToggleTheme={onToggleTheme}
+      mode={mode}
+      proxyStatus={proxyStatus}
+      badges={navBadges}
+      sidebarFooter={sidebarFooter}
+      language={language}
+      onLanguageChange={onLanguageChange}
+      t={t}
+      headerAuth={
+        headerAuthOverride ?? (
           <AuthControls
             variant="header"
             publishableKey={publishableKey}
             devBypassAuth={devBypassAuth}
             mode={mode}
-            onModeChange={setMode}
+            onModeChange={handleModeChange}
             onTokenGetterChange={handleTokenGetterChange}
+            {...(onReturnToSignIn ? { onReturnToSignIn } : {})}
           />
-        }
-      >
-        {storageStatus === "loading" ? (
+        )
+      }
+    >
+      {mode === "sample" && (
+        <div className="mb-4">
+          <Notice tone="info">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{t("app.sampleTempBanner")}</span>
+              {onReturnToSignIn && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  compact
+                  onClick={onReturnToSignIn}
+                >
+                  {t("header.signIn")}
+                </Button>
+              )}
+            </div>
+          </Notice>
+        </div>
+      )}
+      {authSavePrompt && (
+        <div className="mb-4">
+          <Notice tone="warning">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{t("app.signInToSaveNotice")}</span>
+              {onReturnToSignIn && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  compact
+                  onClick={onReturnToSignIn}
+                >
+                  {t("header.signIn")}
+                </Button>
+              )}
+            </div>
+          </Notice>
+        </div>
+      )}
+      {storageStatus === "loading" ? (
           <Card className="space-y-3">
             <div className="flex items-center gap-3">
               <Mascot mood="resting" size={44} />
@@ -685,9 +795,9 @@ export function App() {
               mode={mode}
               proxyStatus={proxyStatus}
               language={language}
-              onLanguageChange={handleLanguageChange}
+              onLanguageChange={onLanguageChange}
               letterLanguage={letterLanguage}
-              onLetterLanguageChange={handleLetterLanguageChange}
+              onLetterLanguageChange={onLetterLanguageChange}
               t={t}
               setup={setup}
               onApplySetup={(nextSetup) => {
@@ -706,11 +816,249 @@ export function App() {
               onEnableEncryption={handleEnableEncryption}
               onDisableEncryption={handleDisableEncryption}
               onClearData={handleClearData}
+              persistenceBlocked={!persistenceAllowed}
+              {...(onReturnToSignIn ? { onReturnToSignIn } : {})}
             />
           )}
         </>
       )}
-      </AppShell>
+    </AppShell>
+  );
+}
+
+interface ClerkGatedViewProps {
+  isLoaded: boolean;
+  isSignedIn: boolean;
+  publishableKey: string | undefined;
+  devBypassAuth: boolean;
+  clerkGateEnabled: boolean;
+  language: AppLanguage;
+  letterLanguage: "en" | "ms";
+  theme: ThemeMode;
+  t: ReturnType<typeof createTranslator>;
+  onLanguageChange: (next: AppLanguage) => void;
+  onLetterLanguageChange: (next: "en" | "ms") => void;
+  onToggleTheme: () => void;
+  signInCtaSlotOverride?: ReactNode | undefined;
+  headerAuthOverride?: ReactNode | undefined;
+  localStoreOverride?: LocalStorageService | undefined;
+}
+
+function ClerkGatedView({
+  isLoaded,
+  isSignedIn,
+  publishableKey,
+  devBypassAuth,
+  clerkGateEnabled,
+  language,
+  letterLanguage,
+  theme,
+  t,
+  onLanguageChange,
+  onLetterLanguageChange,
+  onToggleTheme,
+  signInCtaSlotOverride,
+  headerAuthOverride,
+  localStoreOverride,
+}: ClerkGatedViewProps) {
+  const [guestSampleEntered, setGuestSampleEntered] = useState(false);
+  const wasSignedInRef = useRef(isSignedIn);
+
+  useEffect(() => {
+    if (wasSignedInRef.current !== isSignedIn) {
+      setGuestSampleEntered(false);
+      wasSignedInRef.current = isSignedIn;
+    }
+  }, [isSignedIn]);
+
+  function handleReturnToSignIn() {
+    setGuestSampleEntered(false);
+    if (
+      typeof window !== "undefined" &&
+      window.history?.pushState &&
+      window.location.pathname !== "/app"
+    ) {
+      window.history.pushState(null, "", "/app");
+    }
+  }
+
+  if (!isLoaded) {
+    return (
+      <SignInLanding
+        loading
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        language={language}
+        onLanguageChange={onLanguageChange}
+        t={t}
+        onEnterSampleMode={() => setGuestSampleEntered(true)}
+        {...(signInCtaSlotOverride !== undefined
+          ? { signInCtaSlot: signInCtaSlotOverride }
+          : {})}
+      />
+    );
+  }
+
+  if (!isSignedIn && !guestSampleEntered) {
+    return (
+      <SignInLanding
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        language={language}
+        onLanguageChange={onLanguageChange}
+        t={t}
+        onEnterSampleMode={() => setGuestSampleEntered(true)}
+        {...(signInCtaSlotOverride !== undefined
+          ? { signInCtaSlot: signInCtaSlotOverride }
+          : {})}
+      />
+    );
+  }
+
+  return (
+    <AppContent
+      publishableKey={publishableKey}
+      devBypassAuth={devBypassAuth}
+      clerkGateEnabled={clerkGateEnabled}
+      initialMode={isSignedIn ? "live" : "sample"}
+      clerkSignedIn={isSignedIn}
+      language={language}
+      letterLanguage={letterLanguage}
+      theme={theme}
+      t={t}
+      onLanguageChange={onLanguageChange}
+      onLetterLanguageChange={onLetterLanguageChange}
+      onToggleTheme={onToggleTheme}
+      {...(!isSignedIn ? { onReturnToSignIn: handleReturnToSignIn } : {})}
+      headerAuthOverride={headerAuthOverride}
+      localStoreOverride={localStoreOverride}
+    />
+  );
+}
+
+function ClerkLiveGate(props: Omit<ClerkGatedViewProps, "isLoaded" | "isSignedIn">) {
+  const { isLoaded, isSignedIn } = useAuth();
+  return (
+    <ClerkGatedView
+      {...props}
+      isLoaded={isLoaded}
+      isSignedIn={Boolean(isSignedIn)}
+    />
+  );
+}
+
+export function App({
+  publishableKeyOverride,
+  devBypassOverride,
+  clerkAuthOverride,
+  signInCtaSlotOverride,
+  headerAuthOverride,
+  localStoreOverride,
+}: AppProps) {
+  const publishableKey =
+    (publishableKeyOverride !== undefined
+      ? publishableKeyOverride
+      : import.meta.env.VITE_CLERK_PUBLISHABLE_KEY)?.trim() || undefined;
+  const devBypassAuth =
+    devBypassOverride !== undefined
+      ? devBypassOverride
+      : isDevBypassEnabled(import.meta.env);
+  const clerkGateEnabled = isClerkGateEnabled(publishableKey, devBypassAuth);
+
+  const [language, setLanguage] = useState<AppLanguage>(() =>
+    typeof window !== "undefined"
+      ? resolveInitialLanguage(
+          readStoredLanguageSync(),
+          typeof navigator !== "undefined"
+            ? navigator.language
+            : undefined,
+        )
+      : "en",
+  );
+  const t = useMemo(() => createTranslator(language), [language]);
+
+  const handleLanguageChange = useCallback((next: AppLanguage) => {
+    setLanguage(next);
+    writeStoredLanguageSync(next);
+    applyDocumentLanguage(next);
+  }, []);
+
+  const [letterLanguage, setLetterLanguage] = useState<"en" | "ms">(() => {
+    const stored = readStoredLanguageSync();
+    return stored === "ms" ? "ms" : "en";
+  });
+  const handleLetterLanguageChange = useCallback((next: "en" | "ms") => {
+    setLetterLanguage(next);
+  }, []);
+
+  const [theme, setTheme] = useState<ThemeMode>(() => resolveInitialTheme());
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === "dark" ? "light" : "dark";
+      setThemePreference(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    applyDocumentLanguage(language);
+  }, [language]);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const sharedUiProps = {
+    publishableKey,
+    devBypassAuth,
+    clerkGateEnabled,
+    language,
+    letterLanguage,
+    theme,
+    t,
+    onLanguageChange: handleLanguageChange,
+    onLetterLanguageChange: handleLetterLanguageChange,
+    onToggleTheme: handleToggleTheme,
+    localStoreOverride,
+  };
+
+  if (clerkGateEnabled) {
+    if (clerkAuthOverride) {
+      return (
+        <I18nProvider value={t}>
+          <ClerkGatedView
+            {...sharedUiProps}
+            isLoaded={clerkAuthOverride.isLoaded}
+            isSignedIn={clerkAuthOverride.isSignedIn}
+            {...(signInCtaSlotOverride !== undefined
+              ? { signInCtaSlotOverride }
+              : {})}
+            {...(headerAuthOverride !== undefined
+              ? { headerAuthOverride }
+              : {})}
+          />
+        </I18nProvider>
+      );
+    }
+
+    return (
+      <I18nProvider value={t}>
+        <ClerkProvider publishableKey={publishableKey!}>
+          <ClerkMountedContext.Provider value={true}>
+            <ClerkLiveGate {...sharedUiProps} />
+          </ClerkMountedContext.Provider>
+        </ClerkProvider>
+      </I18nProvider>
+    );
+  }
+
+  return (
+    <I18nProvider value={t}>
+      <AppContent
+        {...sharedUiProps}
+        initialMode={devBypassAuth ? "live" : "sample"}
+        {...(headerAuthOverride !== undefined ? { headerAuthOverride } : {})}
+      />
     </I18nProvider>
   );
 }

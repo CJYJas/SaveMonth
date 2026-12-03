@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 import {
   ClerkProvider,
   SignedIn,
@@ -12,6 +12,23 @@ import { useT } from "../i18n";
 
 export type AppMode = "sample" | "live";
 export type TokenGetter = () => Promise<string | null>;
+
+/**
+ * Tracks whether a parent `<ClerkProvider>` is already mounted at the app entry point
+ * so `<AuthControls>` inside `<AppShell>` does not mount a nested `<ClerkProvider>`.
+ */
+export const ClerkMountedContext = createContext(false);
+
+/**
+ * Clerk authentication gate is active whenever `VITE_CLERK_PUBLISHABLE_KEY` is set
+ * and local dev auth bypass (`VITE_DEV_BYPASS_AUTH=true` in Vite dev) is off.
+ */
+export function isClerkGateEnabled(
+  publishableKey: string | undefined,
+  devBypassAuth: boolean,
+): boolean {
+  return Boolean(publishableKey?.trim()) && !devBypassAuth;
+}
 
 /**
  * Local dev auth bypass is permitted ONLY during Vite dev mode (`DEV === true`, `PROD !== true`).
@@ -33,11 +50,21 @@ export function isDevBypassEnabled(
   );
 }
 
+export function canPersistToDevice(params: {
+  mode: AppMode;
+  clerkSignedIn: boolean;
+  devBypassAuth: boolean;
+}): boolean {
+  if (params.mode !== "live") return false;
+  return params.clerkSignedIn || params.devBypassAuth;
+}
+
 interface AuthControlsProps {
   publishableKey: string | undefined;
   mode: AppMode;
   onModeChange: (mode: AppMode) => void;
   onTokenGetterChange?: (getter: TokenGetter | null) => void;
+  onReturnToSignIn?: (() => void) | undefined;
   devBypassAuth?: boolean;
   variant?: "panel" | "header";
 }
@@ -115,16 +142,18 @@ export function AuthControls({
   mode,
   onModeChange,
   onTokenGetterChange,
+  onReturnToSignIn,
   devBypassAuth = isDevBypassEnabled(),
   variant = "panel",
 }: AuthControlsProps) {
   const t = useT();
+  const insideClerkProvider = useContext(ClerkMountedContext);
   const key = publishableKey?.trim();
   // Hard compile-time guard: import.meta.env.DEV is false in `vite build`,
   // ensuring production bundles strip dev bypass code even if VITE_DEV_BYPASS_AUTH=true.
   const bypassAllowed =
     import.meta.env.DEV && !import.meta.env.PROD && import.meta.env.MODE !== "production";
-  const bypassActive = bypassAllowed && !key && devBypassAuth;
+  const bypassActive = bypassAllowed && devBypassAuth;
 
   useEffect(() => {
     if (!onTokenGetterChange) return;
@@ -133,13 +162,13 @@ export function AuthControls({
       onTokenGetterChange(devTokenGetter);
       return () => onTokenGetterChange(null);
     }
-    if (!key) {
+    if (!key || bypassActive) {
       onTokenGetterChange(null);
     }
     return undefined;
   }, [bypassActive, key, mode, onTokenGetterChange]);
 
-  if (!key) {
+  if (!key || bypassActive) {
     if (variant === "header") {
       return (
         <div className="flex flex-wrap items-center gap-2">
@@ -205,8 +234,8 @@ export function AuthControls({
     );
   }
 
-  return (
-    <ClerkProvider publishableKey={key}>
+  const clerkInner = (
+    <>
       <ClerkTokenBridge
         {...(onTokenGetterChange ? { onTokenGetterChange } : {})}
       />
@@ -219,11 +248,22 @@ export function AuthControls({
             compactLabels
           />
           <SignedOut>
-            <SignInButton mode="modal">
-              <Button type="button" variant="secondary" compact>
+            {onReturnToSignIn ? (
+              <Button
+                type="button"
+                variant="secondary"
+                compact
+                onClick={onReturnToSignIn}
+              >
                 {t("header.signIn")}
               </Button>
-            </SignInButton>
+            ) : (
+              <SignInButton mode="modal">
+                <Button type="button" variant="secondary" compact>
+                  {t("header.signIn")}
+                </Button>
+              </SignInButton>
+            )}
           </SignedOut>
           <SignedIn>
             <UserButton />
@@ -247,11 +287,22 @@ export function AuthControls({
 
             <div className="flex items-center gap-2">
               <SignedOut>
-                <SignInButton mode="modal">
-                  <Button type="button" variant="secondary" compact>
+                {onReturnToSignIn ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    compact
+                    onClick={onReturnToSignIn}
+                  >
                     {t("header.signIn")}
                   </Button>
-                </SignInButton>
+                ) : (
+                  <SignInButton mode="modal">
+                    <Button type="button" variant="secondary" compact>
+                      {t("header.signIn")}
+                    </Button>
+                  </SignInButton>
+                )}
               </SignedOut>
               <SignedIn>
                 <UserButton />
@@ -260,6 +311,18 @@ export function AuthControls({
           </div>
         </Card>
       )}
+    </>
+  );
+
+  if (insideClerkProvider) {
+    return clerkInner;
+  }
+
+  return (
+    <ClerkProvider publishableKey={key}>
+      <ClerkMountedContext.Provider value={true}>
+        {clerkInner}
+      </ClerkMountedContext.Provider>
     </ClerkProvider>
   );
 }

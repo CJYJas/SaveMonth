@@ -109,6 +109,10 @@ export const zh: StringsTable = {
     quickDemoSafetyNet: "快速演示安全网",
     sampleOfflineNote: "示例模式完全离线运行，无需登录或 API 密钥。",
     saveError: "无法将更改保存到浏览器本地存储。",
+    sampleTempBanner:
+      "示例模式：所有修改仅暂存于当前内存，除非登录否则不会保存。",
+    signInToSaveNotice:
+      "请登录后再将预算与分期计划保存到此设备。",
   },
   auth: {
     accessModeLabel: "访问模式：",
@@ -117,6 +121,16 @@ export const zh: StringsTable = {
       "未配置在线 AI 登录（未设置 VITE_CLERK_PUBLISHABLE_KEY）。本地规划与 IndexedDB 存储无需登录即可使用。",
     sampleFooterText: "示例模式无需登录即可运行。",
     liveFooterText: "请使用 Clerk 登录以使用在线 AI 配额。",
+  },
+  signIn: {
+    title: "登录 SafeMonth",
+    subtitle:
+      "登录后可使用在线 AI 语音、截图识别与顾问分析，或立即试用离线示例模式。",
+    primaryCta: "登录",
+    trySampleCta: "试用离线示例模式",
+    checkingSession: "正在检查登录状态…",
+    footerNote:
+      "您的分期计划与日程均保存在本地设备，登录仅用于每日在线 AI 调用配额。",
   },
   briefing: {
     ariaLabel: "现金流主动简报",
@@ -238,6 +252,8 @@ export const zh: StringsTable = {
     demoHeading: "演示准备（离线示例模式）",
     demoSubtitle: "无需登录或网络请求即可体验完整流程。",
     storageHeading: "存储",
+    sampleStorageBlocked:
+      "示例模式或未登录状态下不会写入本地存储。请登录后再保存计划。",
     loadFixtureF: "载入完整 Fixture F",
     loadSampleSetup: "载入示例设置",
     evalSlide: "评估面板",

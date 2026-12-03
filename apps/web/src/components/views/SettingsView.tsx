@@ -35,6 +35,8 @@ interface SettingsViewProps {
   onEnableEncryption: (passphrase: string) => Promise<void>;
   onDisableEncryption: () => Promise<void>;
   onClearData: () => Promise<void>;
+  persistenceBlocked?: boolean | undefined;
+  onReturnToSignIn?: (() => void) | undefined;
 }
 
 /** Settings tab: Monthly Budget Setup, Access / Proxy status, Demo Rehearsal, and Device Storage. */
@@ -61,6 +63,8 @@ export function SettingsView({
   onEnableEncryption,
   onDisableEncryption,
   onClearData,
+  persistenceBlocked = false,
+  onReturnToSignIn,
 }: SettingsViewProps) {
   const hasClerk = Boolean(publishableKey?.trim());
 
@@ -227,10 +231,29 @@ export function SettingsView({
             </Card>
           )}
 
+          {persistenceBlocked && (
+            <Notice tone="info">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>{t("settings.sampleStorageBlocked")}</span>
+                {onReturnToSignIn && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    compact
+                    onClick={onReturnToSignIn}
+                  >
+                    {t("header.signIn")}
+                  </Button>
+                )}
+              </div>
+            </Notice>
+          )}
+
           <StorageControls
             storageStatus={storageStatus}
             isEncrypted={isEncrypted}
             errorMessage={storageError}
+            persistenceBlocked={persistenceBlocked}
             onUnlock={onUnlock}
             onEnableEncryption={onEnableEncryption}
             onDisableEncryption={onDisableEncryption}
