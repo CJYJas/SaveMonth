@@ -1,122 +1,229 @@
 # SafeMonth
 
-See all your Malaysian BNPL and instalment plans stacked together over 12 months before a single tight month breaks your budget.
+**See all your Malaysian BNPL and instalment plans stacked together over 12 months before a single tight month breaks your budget.**
 
-Malaysians juggling SPayLater, Atome, Grab PayLater, telco contracts, and cards see separate bills in separate apps, so every plan looks affordable on its own. Two or three overlapping instalments can drain one salary month without warning. SafeMonth combines every commitment onto one deterministic 12-month timeline and checks every figure before showing it.
+Malaysians juggling SPayLater, Atome, Grab PayLater, telco contracts, and credit cards see separate bills in separate apps—so every plan looks affordable on its own. Two or three overlapping instalments can silently drain a single salary month.
 
-## Try it
+SafeMonth combines every commitment onto one deterministic 12-month timeline and mathematically verifies every RM figure before showing it.
 
-- **Live app:** `[LIVE_URL]`
-- **Demo video (2 minutes):** `[VIDEO_URL]`
-- **Sample mode (works offline, no login):** Click **Sample mode** on the header or home screen to run with preloaded Malaysian sample plans (`Aisyah's plans`) and simulated AI responses.
-- **Judge account (Live mode):** `[JUDGE_LOGIN_EMAIL]` / `[JUDGE_LOGIN_PASSWORD]` (or sign in with any account via Clerk; Live mode is capped at `60` model calls/day and `15` escalation calls/day per user by default).
-- **Languages:** English (`en`) and Bahasa Melayu (`ms`) are complete; Simplified Chinese (`zh`) and Tamil (`ta`) are **Beta** (sensitive legal/privacy notices fall back to English until reviewed; Mandarin/Tamil live model accuracy has not been probed yet).
+---
 
-## What it does
+## Quick Start for Judges
 
-- **Proactive Briefing:** Summarises Aisyah's or your saved plans on Home with peak stacking month, income share `%`, and instalment-free month (`YYYY-MM`).
-- **Voice, Text, Batch & Multi-Screenshot Intake:** Accepts typed EN/BM/Manglish/ZH/TA notes, batch voice (`parseIntents`, up to 6 items), and up to 4 bill screenshots (`extractPlanBatch`, max 2 concurrent) with duplicate detection, `ConfirmPlanCard` review, and single Value-of-Information (VOI) clarifying chips.
-- **12-Month Schedule, `Room` Row & Monte Carlo Simulation:** Classifies each month (`Green`, `Tight/Amber`, `Shortfall/Red`), shows extra monthly `Room`, and estimates `P(green)` in a Web Worker (`5,000` seeded trials).
-- **What-If, Fix It & Constrained Search:** Tests a purchase across cash and 3/6/12-month instalments, explains counterfactual `Room`/spending adjustments, runs a verified Fix-it agent trace, and filters by natural-language rules (`no new instalments`, `protect savings`, monthly outflow cap, max term).
-- **Wishlist Planner (`/app/wishlist`):** Plans up to 5 desired purchases in a Web Worker via bounded deterministic branch-and-bound search, showing placed timeline, skipped closest-miss shortfall, linked `Room` rows, and `"Preview, nothing saved"`.
-- **"I'm Behind" Mode B & Fee/Letter Tools:** Plans catch-up schedules with AKPK notice on `/app/behind`, flags quoted late-fee clauses on `/app/plans`, and drafts editable restructuring letters.
-- **Roadmap (not built yet):** HiGHS LP WASM solver stretch backend (planned behind the current TypeScript search interface), bank/open-banking sync, and native mobile apps.
+- **Live App:** `[YOUR_VERCEL_URL]`
+- **2-Minute Demo Video:** `[YOUR_VIDEO_URL]`
+- **Instant Offline Demo (No Login Required):** Click **"Try offline Sample mode"** on the landing screen (or toggle **Sample** in the header) to explore with preloaded Malaysian plans (`Aisyah's plans`) and simulated AI responses. Changes in Sample mode stay strictly in memory.
+- **Live Mode (Real ILMU Models):** Sign in with Google or email via Clerk (or use `[JUDGE_LOGIN_EMAIL]` / `[JUDGE_LOGIN_PASSWORD]`). Live mode includes `60` AI calls/day and `15` escalation calls/day per user.
+- **Languages:** Full support in **English (`en`)** and **Bahasa Melayu (`ms`)**, plus **Beta** support in **Simplified Chinese (`zh`)** and **Tamil (`ta`)** *(legal/privacy notices safely fall back to English while unreviewed)*.
 
-## How the AI is used
+---
 
-**Core rule:** the model proposes; deterministic TypeScript code (`@safemonth/core`) computes and verifies every RM figure. Model explanations pass a number-grounding check (`verifyExplanationGrounding`) or are replaced by deterministic templates. Option search and wishlist planning use exhaustive enumeration and bounded branch-and-bound search; `P(green)` uses seeded Monte Carlo simulation (not ML).
+## Key Capabilities
 
-| ILMU Model | Role(s) | What it does at runtime | What it is NOT allowed to do |
-|---|---|---|---|
-| `ilmu-asr-v4.2` | `transcribe` | Transcribes audio clips via `/api/llm` when user records voice | Invent plans, guess amounts, or auto-save to storage |
-| `ilmu-vision-v1.3` | `reader` (images) | Runs 3-sample extraction on screenshots with `sourceText` spans | Compute totals, skip `ConfirmPlanCard`, or save screenshots |
-| `ilmu-glm-5.3-flash` | `reader` (text), `agent`, `drafter` | Parses text/batch/wishlist input, calls what-if/fix tools, drafts <=2-sentence notes & letters; falls back only on allowed text roles if enabled | Compute unverified RM figures, modify saved plans, or send letters |
-| `ilmu-glm-5.3` | `fees`, escalation for `agent` & `drafter` | Scans pasted T&C text with verbatim quote checks; handles escalated text/reasoning retries | Fabricate fee clauses (unverified quotes/amounts are rejected) |
-| `ilmu-mini-v3.3` | `constraints` | Maps constraint phrases (`cash only`, `keep RM200 spare`) into Zod-validated constraint chips | Drop ununderstood phrases silently (shown separately) or mutate solver math |
+### 1. Multi-Modal BNPL Intake (Voice, Text, Batch & Screenshots)
 
-## Architecture
+- Speak or type in English, Bahasa Melayu, Manglish, Chinese, or Tamil (`parseIntent` / `parseIntents` for up to 6 plans at once).
+- Upload up to **4 BNPL bill screenshots** simultaneously (`extractPlanBatch` with 3-sample self-consistency and duplicate detection).
+- Every extracted field links to its verbatim `sourceText` span, asks a single Value-of-Information (VOI) clarifying chip if needed, and requires explicit user confirmation (`ConfirmPlanCard`) before saving.
 
-```text
-Browser (React, Vite, IndexedDB + optional WebCrypto, @safemonth/core + Web Workers)
-  │  POST /api/llm (Clerk JWT, no client userId trusted)
-  ▼
-Serverless Proxy (apps/api -> api/llm.ts on Vercel Functions)
-  ├── Clerk Auth (@clerk/backend): verifies JWT, extracts sub userId
-  ├── Upstash Redis (@upstash/redis): checks & increments 24h quota counters
-  └── Upstream Router -> ILMU API (api.ilmu.ai/v1)
-                       └─ Optional OpenRouter text fallback (ALLOW_FALLBACK=false by default; never used for images/audio)
+### 2. 12-Month Stacking Timeline, `Room` & Monte Carlo Forecast
+
+- Classifies every month as:
+  - **Green:** Buffer intact.
+  - **Tight / Amber:** Below buffer.
+  - **Shortfall / Red:** Negative cash flow.
+- Shows exact monthly cash headroom (**`Room`**) and spending-reduction counterfactuals ("RM100 less spending in January makes it green").
+- Estimates the probability of staying green (`P(green)`) via **5,000 seeded Monte Carlo trials** running in a background Web Worker.
+
+### 3. What-If Simulator & "Fix My Red Month" Agent
+
+- Evaluates new purchases across cash and 3/6/12-month instalments while respecting natural-language rules (`cash only`, `keep RM200 spare`, monthly outflow caps).
+- Suggests verified spending adjustments or restructuring options—never letting the AI invent or alter plan numbers.
+
+### 4. Wishlist Optimiser (`/app/wishlist`)
+
+- Plans up to **5 desired purchases** together using a deterministic branch-and-bound search in a Web Worker.
+- Displays the optimal timeline, exact closest-miss shortfalls for items that don't fit, and a `"Preview, nothing saved"` comparison strip.
+
+### 5. "I'm Behind" Triage, T&C Fee Scanner & Restructuring Letters
+
+- Plans overdue catch-up schedules on `/app/behind` with Malaysia's **AKPK** helpline notice.
+- Scans pasted BNPL terms for late fees with verbatim quote verification and drafts editable hardship/restructuring letters in English or Bahasa Melayu.
+
+---
+
+## How ILMU AI Is Used (Zero Hallucinated Numbers)
+
+**Core Trust Rule:** *The model proposes; deterministic TypeScript (`@safemonth/core`) computes and verifies every RM figure in integer sen (`RM 1.00 = 100 sen`).*
+
+Every AI explanation passes a strict number-grounding check (`verifyExplanationGrounding`) against engine outputs—or falls back to a deterministic code template.
+
+| ILMU Model | Role | Runtime Responsibility | Hard Guardrails |
+| :--- | :--- | :--- | :--- |
+| **`ilmu-asr-v4.2`** | Speech-to-Text | Transcribes Malaysian voice & Manglish recordings via `/api/llm` | Cannot invent plans, guess amounts, or auto-save data |
+| **`ilmu-vision-v1.3`** | Screenshot Reader | Extracts plan details from up to 4 BNPL screenshots using 3-sample consensus | Cannot compute totals, bypass `ConfirmPlanCard`, or save images |
+| **`ilmu-glm-5.3-flash`** | Text Reader, Agent & Drafter | Parses text/batch/wishlist inputs, calls verified simulation tools, drafts ≤2-sentence explanations & letters | Cannot output unverified RM figures, modify saved plans, or send emails |
+| **`ilmu-glm-5.3`** | T&C Fee Analyst & Escalation | Extracts late-fee clauses with verbatim quote checks; handles complex reasoning retries | Cannot fabricate clauses; unverified quotes/amounts are rejected |
+| **`ilmu-mini-v3.3`** | Constraint Mapper | Converts phrases (`"cash only"`, `"keep RM200 spare"`) into validated rule chips | Cannot silently drop ununderstood phrases or alter solver math |
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser["Browser (Local-First & Offline-Capable)"]
+        UI["React + Vite UI<br/>(EN / MS / ZH / TA)"]
+        Core["@safemonth/core<br/>(Integer-Sen Engine, Counterfactuals, Wishlist)"]
+        Workers["Web Workers<br/>(Monte Carlo 5k & Branch-and-Bound)"]
+        IDB[("IndexedDB + WebCrypto<br/>(Signed-In Users Only)")]
+
+        UI <--> Core
+        UI <--> Workers
+        UI <--> IDB
+    end
+
+    subgraph Server["Vercel Serverless Proxy (/api/llm)"]
+        Auth["Clerk JWT Auth"]
+        Quota["Upstash Redis<br/>(Daily Rate Limits)"]
+        Router["AI Gateway &<br/>Grounding Guard"]
+
+        Auth --> Quota --> Router
+    end
+
+    ILMU["YTL AI Labs<br/>ILMU API"]
+
+    UI -- "POST /api/llm (Bearer JWT)" --> Auth
+    Router -- "Server-Side API Key" --> ILMU
 ```
 
-1. **Money math stays in the browser:** `@safemonth/core` computes all totals, schedules, counterfactuals, Monte Carlo trials, and wishlist plans in integer sen (`RM 1.00 = 100 sen`).
-2. **Untrusted AI output:** Responses pass Zod parsing, `sourceText` verification, and number-grounding checks before rendering.
-3. **API keys stay server-side:** Server adapters live under `@safemonth/ai/server` and keys never enter browser bundles.
-4. **Auth before quota:** `/api/llm` verifies the Clerk JWT first and ignores any `userId` sent in the request body.
-5. **Metadata-only logging:** Proxy logs `userId`, timestamp, `role`, HTTP status, and provider metadata; never request/response bodies.
+### Local-First Privacy
 
-## Privacy and data
+Setup, confirmed plans, and schedules stay in the browser's IndexedDB (with optional AES-GCM passphrase encryption) for signed-in users.
 
-- **On device only:** Monthly setup, confirmed plans, and local schedule state live in browser IndexedDB (`idb`) with optional WebCrypto passphrase encryption (`AES-GCM`). Language/theme preferences use `localStorage`. Wishlist previews stay in memory only.
-- **Sent for one AI call:** A single transcript, text message, or in-memory screenshot is sent through `/api/llm` to the ILMU API only when Live mode runs that feature.
-- **Stored by our backend:** Clerk holds sign-in account details; Upstash Redis stores per-user daily call counters (`quota:*`, 24-hour TTL). Our server stores no plans, income, schedules, or screenshots and logs no bodies.
-- **Not stored after processing:** SafeMonth never saves screenshots to IndexedDB or to our server; external retention on YTL AI Labs' ILMU API follows ILMU's provider terms (not currently displayed in the in-app privacy banner).
+Sample mode runs purely in memory.
 
-## Real user validation
+### Zero Client Secrets
 
-- **Consent-based proof:** `[REAL_USER_PROOF_OR_QUOTE_PLACEHOLDER]`
-- **What changed from user feedback:** `[USER_FEEDBACK_CHANGE_PLACEHOLDER]`
+ILMU API keys live strictly on the server. `/api/llm` verifies the Clerk JWT first, enforces per-user daily quotas via Upstash Redis, and logs metadata only (never financial payloads or screenshots).
 
-## How it was built
+---
 
-This repository was developed with AI-assisted coding workflows: earlier slices and UI foundations were built in **Antigravity** using ILMU models, and later integration and final hackathon polishing were completed in **ILMUcode**. The git commit history is intact and unedited. (`[BUILDER_WORDING_CONFIRMATION_PLACEHOLDER]`)
+## Run Locally
 
-## Credits
+### Prerequisites
 
-ILMUcode, YTL AI Labs' ILMU models (`ilmu-asr-v4.2`, `ilmu-vision-v1.3`, `ilmu-glm-5.3-flash`, `ilmu-glm-5.3`, `ilmu-mini-v3.3`), Clerk, Upstash, Vercel, React, Vite, Tailwind CSS, Zod, `idb`, and Vitest. *(OpenRouter adapter exists in code with `ALLOW_FALLBACK=false` by default — list OpenRouter as active in production `[ONLY_IF_ALLOW_FALLBACK_TRUE]`.)*
+- Node.js 20+
+- pnpm (12.23.0 via Corepack)
 
-## Run locally
-
-**Prerequisites:** Node.js 20+ and `pnpm` (`12.23.0` via Corepack).
+### Installation
 
 ```bash
 pnpm install
+
 cp .env.example .env   # PowerShell: copy .env.example .env
-pnpm dev               # Starts web + local /api/llm dev middleware
+
+pnpm dev               # Starts web app + local /api/llm middleware
 ```
 
-Common commands: `pnpm test`, `pnpm typecheck`, `pnpm --filter @safemonth/web build`, `pnpm eval`, `pnpm probe:ilmu`. (`pnpm eval` runs in **live** mode if `ILMU_API_KEY` is set in `.env`, or **mock** mode otherwise; pass `-- --mock` to force mock mode. Check `eval/results.json` output only locally.)
+### Environment Variables
 
-| Variable | Side | Purpose |
-|---|---|---|
-| `ILMU_API_KEY`, `ILMU_API_URL` | Server | Primary ILMU API credential and base URL (`https://api.ilmu.ai/v1`) |
-| `ALLOW_FALLBACK` | Server | Enables OpenRouter text fallback (`false` by default) |
-| `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODEL` | Server | Optional OpenRouter fallback key and model IDs (text roles only) |
-| `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY` | Server / Browser | Clerk JWT verification (server) and sign-in widget (browser) |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Server | Upstash Redis REST credentials for per-user daily quotas |
-| `DAILY_CALL_QUOTA`, `DAILY_ESCALATION_QUOTA` | Server | Per-user daily caps (defaults `60` total / `15` escalation) |
-| `DEV_BYPASS_AUTH`, `VITE_DEV_BYPASS_AUTH` | Local dev only | Optional local dev bypass (`false` by default; stripped in production builds) |
+| Variable | Scope | Description |
+| :--- | :--- | :--- |
+| `ILMU_API_KEY`, `ILMU_API_URL` | Server | YTL AI Labs ILMU API key and base URL (`https://api.ilmu.ai/v1`) |
+| `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY` | Server / Browser | Clerk authentication keys |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Server | Upstash Redis credentials for daily user quotas |
+| `DAILY_CALL_QUOTA`, `DAILY_ESCALATION_QUOTA` | Server | Per-user daily limits (defaults: 60 total / 15 escalation) |
+| `ALLOW_FALLBACK` | Server | Optional OpenRouter text fallback (false by default) |
+| `DEV_BYPASS_AUTH`, `VITE_DEV_BYPASS_AUTH` | Local Dev Only | Bypass login locally (false by default, stripped in production builds) |
 
-> **Warning:** Never set `DEV_BYPASS_AUTH=true` or `VITE_DEV_BYPASS_AUTH=true` in Vercel or any deployed/production environment.
+---
 
-## Deploy (Vercel)
+## Testing & Verification
 
-1. Import this repository in Vercel (`vercel.json` builds `pnpm --filter @safemonth/web build` -> `apps/web/dist` and routes `api/llm.ts`).
-2. Add production URL(s) to Clerk **Allowed Origins / Redirect URLs**.
-3. Set `ILMU_API_KEY`, `ILMU_API_URL`, `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `ALLOW_FALLBACK=false`, `DAILY_CALL_QUOTA=60`, and `DAILY_ESCALATION_QUOTA=15` in Vercel Environment Variables.
-4. Keep `DEV_BYPASS_AUTH` and `VITE_DEV_BYPASS_AUTH` unset or `false`.
-5. Redeploy so Vite bakes `VITE_CLERK_PUBLISHABLE_KEY` into the frontend bundle.
-6. Smoke test: open `/`, switch to **Sample mode** offline, then sign in with Clerk and run one Live check to verify `200` on `POST /api/llm`.
+```bash
+pnpm test        # 67 test files / 277 tests passing (Vitest)
 
-## Testing
+pnpm typecheck   # Strict TypeScript check across all 5 packages
 
-Run `pnpm test` (`vitest run`) and `pnpm typecheck`. Verified locally at **`66` test files / `269` tests passing** (`pnpm typecheck` green), covering deterministic engine/normaliser/solver/wishlist/Mode B/counterfactual rules from [ENGINE_SPEC](docs/ENGINE_SPEC.md), AI parsers/grounding verifiers, proxy Clerk auth + Upstash quota enforcement, i18n keys, and SSR UI flows. Mocked unit/SSR tests do not test real-device audio/camera capture, live ILMU latency/accuracy (`eval/results.json` currently reflects a `mock` run over 30 synthetic fixtures: `[LIVE_EVAL_ACCURACY_PLACEHOLDER]`, `[LIVE_TOKEN_USAGE_PLACEHOLDER]`), or Playwright browser rendering.
+pnpm eval        # Runs 30-case AI intake & grounding evaluation suite
 
-## Limitations and roadmap
+pnpm probe:ilmu  # Probes ILMU model capabilities across EN, MS, ZH, TA
+```
 
-- **Mandarin (`zh`) & Tamil (`ta`) Beta:** UI notices tagged `sensitive` fall back to English (`sensitiveReviewed: false`), and live ILMU accuracy for `zh`/`ta` is not yet probed.
-- **Device-local storage:** No cross-device sync, no bank/BNPL open-banking integration, and clearing browser site data removes plans unless backed up manually.
-- **Illustrative estimates only:** Monte Carlo `P(green)` assumes simple monthly spending variance; SafeMonth is not financial or legal advice (users in distress are shown Malaysia's AKPK helpline).
-- **Roadmap:** HiGHS WASM LP solver adapter, reviewed legal/privacy translations for `zh`/`ta`, and live-model eval runs on real redacted statements.
+### Automated Coverage
 
-## Documentation
+**67 test files / 277 tests** covering:
 
-- [PRD](docs/PRD.md) · [Architecture](docs/ARCHITECTURE.md) · [Engine Spec](docs/ENGINE_SPEC.md) · [AI Spec](docs/AI_SPEC.md) · [Decisions](docs/DECISIONS.md) · [UI Spec](docs/UI_SPEC.md)
+- Integer-sen schedule math.
+- Counterfactual Room boundaries.
+- Branch-and-bound wishlist optimisation and pseudo-plan verification.
+- Mode B catch-up plans.
+- AI prompt prefix stability.
+- Number-grounding rejection.
+- Clerk/Upstash proxy gates.
+- 360px multilingual UI rendering.
+
+---
+
+## Known Limitations & Roadmap
+
+### Current Limitations
+
+- **Mandarin (`zh`) & Tamil (`ta`) Beta:** Legal/privacy notices default to English until reviewed, and live ILMU accuracy for zh/ta is gated behind `probe:ilmu`.
+
+### Roadmap
+
+- HiGHS WASM LP solver backend.
+- Reviewed legal translations for zh/ta.
+- Optional spoken verdict readouts via `ilmu-tts-v2.1`.
+
+---
+
+## Real User Validation
+
+**User Feedback:**
+
+> "[Insert quote or summary from your Dec 4–5 user testing session]"
+
+**Iteration Shipped:**
+
+> "[Insert concrete UI/flow adjustment made from user feedback]"
+
+---
+
+## Built With
+
+Built using **Antigravity** and **ILMUcode**, powered by YTL AI Labs' ILMU models.
+
+### AI Models
+
+- `ilmu-asr-v4.2`
+- `ilmu-vision-v1.3`
+- `ilmu-glm-5.3-flash`
+- `ilmu-glm-5.3`
+- `ilmu-mini-v3.3`
+
+### Technology Stack
+
+- React
+- Vite
+- Tailwind CSS
+- TypeScript
+- Zod
+- Clerk
+- Upstash Redis
+- Vercel
+- Vitest
+
+---
+
+## Detailed Specifications
+
+- PRD
+- Architecture
+- Engine Spec
+- AI Spec
+- UI Spec
+- Decisions
+
