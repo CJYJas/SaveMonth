@@ -30,6 +30,7 @@ import {
   isDevBypassEnabled,
   type TokenGetter,
 } from "./auth/AuthControls";
+import type { CommitPlansResult } from "./fixApply";
 import { SignInLanding } from "./auth/SignInLanding";
 import {
   AppShell,
@@ -342,6 +343,36 @@ function AppContent({
     }
   }
 
+  async function handleCommitPlans(nextPlans: Plan[]): Promise<CommitPlansResult> {
+    if (mode === "live" && !clerkSignedInActive && !devBypassAuth) {
+      setAuthSavePrompt(true);
+      return { ok: false, reason: "sign_in_required" };
+    }
+    if (persistenceAllowed) {
+      try {
+        await storageRef.current?.save(
+          { setup, plans: nextPlans },
+          activePassphrase ?? undefined,
+        );
+        setStorageStatus("ready");
+        setStorageError(null);
+      } catch (err) {
+        if (import.meta.env.DEV) {
+          console.error(
+            "[SafeMonth] Failed to save applied plans:",
+            err instanceof Error ? err.name : "save_failed",
+          );
+        }
+        setStorageError(t("app.saveError"));
+        return { ok: false, reason: "save_failed" };
+      }
+    }
+    setPlans(nextPlans);
+    setPreviewFix(null);
+    setSolverPreview(null);
+    return { ok: true };
+  }
+
   async function handleUnlock(passphrase: string) {
     if (!canReadDeviceStorage) {
       setAuthSavePrompt(true);
@@ -648,6 +679,7 @@ function AppContent({
                 setManualNotice(null);
                 void persistState(setup, nextPlans);
               }}
+              onCommitPlans={handleCommitPlans}
               onOpenBehind={() => navigateToTab("behind")}
               onOpenWishlist={() => navigateToTab("wishlist")}
               onNavigateOverview={() => navigateToTab("overview")}
@@ -746,6 +778,11 @@ function AppContent({
                 setSolverPreview(null);
                 setPreviewFix(fix);
               }}
+              onCommitPlans={handleCommitPlans}
+              onUndoFixApplied={() => {
+                setPreviewFix(null);
+                setSolverPreview(null);
+              }}
               onClearResult={() => {
                 setWhatIfResult(null);
                 setFixResult(null);
@@ -784,6 +821,14 @@ function AppContent({
               mode={mode}
               language={language === "auto" ? "en" : language}
               onOpenSettings={() => navigateToTab("settings")}
+              onCommitPlans={async (nextPlans) => {
+                const res = await handleCommitPlans(nextPlans);
+                if (res.ok) {
+                  setWhatIfResult(null);
+                  setManualNotice(null);
+                }
+                return res;
+              }}
               {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
             />
           )}

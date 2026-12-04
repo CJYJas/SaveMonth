@@ -1,15 +1,28 @@
 import type { FixRedMonthResult, VerifiedFix } from "@safemonth/ai";
+import type { AppliedFixRecord } from "../fixApply";
 import { formatSenToRM } from "../format";
 import { useT } from "../i18n";
+import { computeScheduleDiff } from "../scheduleDiff";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { Button, Card, Mascot, Notice } from "./ui";
 
 interface FixTraceViewProps {
   result: FixRedMonthResult;
   onPreviewFix: (fix: VerifiedFix) => void;
+  appliedFix?: AppliedFixRecord | null | undefined;
+  applyBusy?: boolean;
+  applyError?: string | null | undefined;
+  onUndoFix?: (() => void) | undefined;
 }
 
-export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
+export function FixTraceView({
+  result,
+  onPreviewFix,
+  appliedFix = null,
+  applyBusy = false,
+  applyError = null,
+  onUndoFix,
+}: FixTraceViewProps) {
   const t = useT();
   const hasVerified = result.verifiedFixes.length > 0;
 
@@ -45,6 +58,57 @@ export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
         {result.explanation}
       </p>
 
+      {appliedFix && (
+        <Notice tone="success">
+          <div className="space-y-2">
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex flex-wrap items-center justify-between gap-2"
+            >
+              <span className="font-semibold">
+                {t("verdict.fixAppliedBanner", [
+                  appliedFix.label,
+                  appliedFix.changedMonthsCount,
+                ])}
+              </span>
+              {onUndoFix && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  compact
+                  disabled={applyBusy}
+                  onClick={onUndoFix}
+                >
+                  {applyBusy
+                    ? t("verdict.undoingFixBtn")
+                    : t("verdict.undoFixBtn")}
+                </Button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {computeScheduleDiff(
+                appliedFix.previousSchedule,
+                appliedFix.appliedSchedule,
+              ).ranges.map((r) => (
+                <span
+                  key={`${r.startMonth}-${r.endMonth}`}
+                  className="sm-num rounded-lg border border-[var(--sm-green-border)] bg-[var(--sm-surface)] px-2.5 py-1 text-[var(--sm-ink)]"
+                >
+                  {r.startMonth === r.endMonth
+                    ? r.startMonth
+                    : `${r.startMonth} → ${r.endMonth}`}
+                  : {formatSenToRM(r.beforeNetSen)} →{" "}
+                  <strong>{formatSenToRM(r.worstAfterNetSen)}</strong>
+                </span>
+              ))}
+            </div>
+          </div>
+        </Notice>
+      )}
+
+      {applyError && <Notice tone="error">{applyError}</Notice>}
+
       <div>
         <h4 className="text-xs font-bold uppercase tracking-wide text-[var(--sm-green-ink)]">
           {t("fixTrace.verifiedFixes")}
@@ -55,44 +119,71 @@ export function FixTraceView({ result, onPreviewFix }: FixTraceViewProps) {
           </Notice>
         ) : (
           <ul className="mt-2 space-y-2">
-            {result.verifiedFixes.map((fix) => (
-              <li
-                key={fix.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] px-3.5 py-3 text-xs"
-              >
-                <div className="flex items-start gap-2.5">
-                  <span
-                    className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--sm-green-ink)] text-[var(--sm-surface)]"
-                    aria-hidden="true"
-                  >
-                    ✓
-                  </span>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-[var(--sm-ink)]">
-                        {fix.label}
-                      </span>
-                      <span className="rounded-full border border-[var(--sm-green-border)] bg-[var(--sm-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sm-green-ink)]">
-                        {t("fixTrace.checkedByEngineChip")}
+            {result.verifiedFixes.map((fix) => {
+              const isApplied = appliedFix?.fixId === fix.id;
+              return (
+                <li
+                  key={fix.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-xs ${
+                    isApplied
+                      ? "border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)]/60"
+                      : "border-[var(--sm-green-border)] bg-[var(--sm-green-bg)]"
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <span
+                      className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--sm-green-ink)] text-[var(--sm-surface)]"
+                      aria-hidden="true"
+                    >
+                      ✓
+                    </span>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-[var(--sm-ink)]">
+                          {fix.label}
+                        </span>
+                        <span className="rounded-full border border-[var(--sm-green-border)] bg-[var(--sm-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sm-green-ink)]">
+                          {isApplied
+                            ? t("verdict.fixAppliedBadge")
+                            : t("fixTrace.checkedByEngineChip")}
+                        </span>
+                      </div>
+                      <span className="sm-num mt-0.5 block text-[var(--sm-green-ink)]">
+                        {t("fixTrace.totalCommitments", [
+                          formatSenToRM(fix.schedule.totalCostSen),
+                        ])}
                       </span>
                     </div>
-                    <span className="sm-num mt-0.5 block text-[var(--sm-green-ink)]">
-                      {t("fixTrace.totalCommitments", [
-                        formatSenToRM(fix.schedule.totalCostSen),
-                      ])}
-                    </span>
                   </div>
-                </div>
-                <Button
-                  type="button"
-                  variant="primary"
-                  compact
-                  onClick={() => onPreviewFix(fix)}
-                >
-                  {t("fixTrace.applyFix")}
-                </Button>
-              </li>
-            ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant={isApplied ? "secondary" : "primary"}
+                      compact
+                      disabled={applyBusy || isApplied}
+                      onClick={() => onPreviewFix(fix)}
+                    >
+                      {isApplied
+                        ? t("verdict.fixAppliedBadge")
+                        : applyBusy
+                          ? t("verdict.applyingFixBtn")
+                          : t("fixTrace.applyFix")}
+                    </Button>
+                    {isApplied && onUndoFix && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        compact
+                        disabled={applyBusy}
+                        onClick={onUndoFix}
+                      >
+                        {t("verdict.undoFixBtn")}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

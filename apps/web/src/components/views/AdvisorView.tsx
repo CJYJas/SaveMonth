@@ -7,6 +7,7 @@ import type {
   WhatIfResult,
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
+import type { CommitPlansResult } from "../../fixApply";
 import { useT } from "../../i18n";
 import { ConstraintSolverPanel } from "../ConstraintSolverPanel";
 import { WhatIfPanel } from "../WhatIfPanel";
@@ -27,6 +28,8 @@ interface AdvisorViewProps {
   onResult: (result: WhatIfResult) => void;
   onFixResult: (result: FixRedMonthResult) => void;
   onApplyFix: (fix: VerifiedFix) => void;
+  onCommitPlans?: ((nextPlans: Plan[]) => Promise<CommitPlansResult> | CommitPlansResult) | undefined;
+  onUndoFixApplied?: (() => void) | undefined;
   onClearResult: () => void;
   onPreviewOption: (option: { schedule: Schedule; purchase: Purchase }) => void;
   onOpenOverview: () => void;
@@ -52,6 +55,8 @@ export function AdvisorView({
   onResult,
   onFixResult,
   onApplyFix,
+  onCommitPlans,
+  onUndoFixApplied,
   onClearResult,
   onPreviewOption,
   onOpenOverview,
@@ -94,6 +99,8 @@ export function AdvisorView({
             onResult={onResult}
             onFixResult={onFixResult}
             onApplyFix={onApplyFix}
+            {...(onCommitPlans ? { onCommitPlans } : {})}
+            {...(onUndoFixApplied ? { onUndoFixApplied } : {})}
             onClearResult={onClearResult}
             {...(onTranscribeAudio ? { onTranscribeAudio } : {})}
           />

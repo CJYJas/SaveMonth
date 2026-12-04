@@ -233,6 +233,18 @@ export const ms: StringsTable = {
     noVerifiedFix:
       "Tiada pembetulan disahkan dapat membuang semua bulan merah tanpa mencipta bulan merah baharu.",
     applyFix: "Guna Pembetulan",
+    applyingFixBtn: "Menggunakan…",
+    fixAppliedBadge: "Digunakan",
+    fixAppliedBanner: (label, changedMonths) =>
+      `Digunakan: ${label} (${changedMonths} bulan dikemas kini).`,
+    undoFixBtn: "Buat asal",
+    undoingFixBtn: "Membuat asal…",
+    applyVerifyFailed:
+      "Tidak dapat mengesahkan pembetulan ini melalui enjin. Tiada apa digunakan.",
+    applySignInRequired:
+      "Log masuk untuk menyimpan perubahan dalam Mod Langsung, atau tukar ke Mod Sampel.",
+    applySaveFailed:
+      "Tidak dapat menyimpan pembetulan. Rancangan terdahulu dikekalkan.",
     seeMonthByMonth: (n) => `Lihat bulan demi bulan (${n} bulan)`,
     howThisWasChecked: "Bagaimana ini disemak",
     verifiedTemplateEngine: "Templat enjin disahkan • Disemak oleh enjin",
@@ -837,5 +849,17 @@ export const ms: StringsTable = {
     seeRoomByMonth: "Lihat Ruang & jadual 12 bulan",
     clipboardUnavailable:
       "Salinan papan klip tidak tersedia di sini.",
+    addScheduledToPlansBtn: "Tambah Item Dijadualkan ke Pelan",
+    addingScheduledToPlansBtn: "Menambah ke pelan…",
+    addedToPlansBtn: "Ditambah ke Pelan",
+    addedToPlansBadge: "Ditambah ke Pelan",
+    addedToPlansBanner: (n) =>
+      `Menambah ${n} item senarai hajat ke pelan aktif anda — Ringkasan dikemas kini.`,
+    addPlansVerifyFailed:
+      "Tidak dapat mengesahkan item dijadualkan dengan tetapan pelan anda. Tiada apa ditambah.",
+    addPlansSignInRequired:
+      "Log masuk untuk menyimpan item senarai hajat ke pelan peranti anda. Tiada apa ditambah.",
+    addPlansSaveFailed:
+      "Tidak dapat menyimpan pelan pada peranti ini. Tiada apa ditambah.",
   },
 };

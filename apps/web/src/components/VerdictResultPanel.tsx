@@ -10,6 +10,7 @@ import type {
   VerifiedFix,
 } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
+import type { AppliedFixRecord } from "../fixApply";
 import { formatMonthName, formatSenToRM } from "../format";
 import { useT, type Translator } from "../i18n";
 import { clampSentences, computeScheduleDiff } from "../scheduleDiff";
@@ -31,8 +32,12 @@ interface VerdictResultPanelProps {
   toolCallCount?: number | undefined;
   fixResult?: FixRedMonthResult | null | undefined;
   fixBusy?: boolean;
+  appliedFix?: AppliedFixRecord | null | undefined;
+  applyBusy?: boolean;
+  applyError?: string | null | undefined;
   onFixIt?: (() => void) | undefined;
   onPreviewFix?: ((fix: VerifiedFix) => void) | undefined;
+  onUndoFix?: (() => void) | undefined;
   onClear?: (() => void) | undefined;
   onDraftLetter?: (() => void) | undefined;
   probabilities?: Readonly<Record<YearMonth, number>> | null | undefined;
@@ -69,8 +74,12 @@ export function VerdictResultPanel({
   toolCallCount,
   fixResult = null,
   fixBusy = false,
+  appliedFix = null,
+  applyBusy = false,
+  applyError = null,
   onFixIt,
   onPreviewFix,
+  onUndoFix,
   onClear,
   onDraftLetter,
   probabilities = null,
@@ -300,6 +309,38 @@ export function VerdictResultPanel({
             )}
           </div>
 
+          {appliedFix && (
+            <Notice tone="success">
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <span className="font-semibold">
+                  {t("verdict.fixAppliedBanner", [
+                    appliedFix.label,
+                    appliedFix.changedMonthsCount,
+                  ])}
+                </span>
+                {onUndoFix && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    compact
+                    disabled={applyBusy}
+                    onClick={onUndoFix}
+                  >
+                    {applyBusy
+                      ? t("verdict.undoingFixBtn")
+                      : t("verdict.undoFixBtn")}
+                  </Button>
+                )}
+              </div>
+            </Notice>
+          )}
+
+          {applyError && <Notice tone="error">{applyError}</Notice>}
+
           {fixResult.verifiedFixes.length === 0 ? (
             <Notice tone="warning">{t("verdict.noVerifiedFix")}</Notice>
           ) : (
@@ -307,37 +348,69 @@ export function VerdictResultPanel({
               className="flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto pb-2 md:grid md:grid-cols-3 md:overflow-visible md:pb-0"
               aria-label={t("verdict.fixOptionsAria")}
             >
-              {fixResult.verifiedFixes.map((fix) => (
-                <article
-                  key={fix.id}
-                  className="flex min-w-[240px] max-w-[82vw] shrink-0 snap-start flex-col justify-between gap-3 rounded-2xl border border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] p-3.5 md:min-w-0 md:max-w-none"
-                >
-                  <div className="space-y-1.5">
-                    <span className="inline-block rounded-full border border-[var(--sm-green-border)] bg-[var(--sm-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sm-green-ink)]">
-                      {t("provenance.checkedByEngine")}
-                    </span>
-                    <p className="text-sm font-bold text-[var(--sm-ink)]">
-                      {fix.label}
-                    </p>
-                    <p className="sm-num text-xs text-[var(--sm-green-ink)]">
-                      {t("verdict.totalCommitments", [
-                        formatSenToRM(fix.schedule.totalCostSen),
-                      ])}
-                    </p>
-                  </div>
-                  {onPreviewFix && (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      compact
-                      className="w-full"
-                      onClick={() => onPreviewFix(fix)}
-                    >
-                      {t("verdict.applyFix")}
-                    </Button>
-                  )}
-                </article>
-              ))}
+              {fixResult.verifiedFixes.map((fix) => {
+                const isApplied = appliedFix?.fixId === fix.id;
+                return (
+                  <article
+                    key={fix.id}
+                    className={`flex min-w-[240px] max-w-[82vw] shrink-0 snap-start flex-col justify-between gap-3 rounded-2xl border p-3.5 md:min-w-0 md:max-w-none ${
+                      isApplied
+                        ? "border-[var(--sm-accent-border)] bg-[var(--sm-accent-soft)]/60 ring-1 ring-[var(--sm-accent-border)]"
+                        : "border-[var(--sm-green-border)] bg-[var(--sm-green-bg)]"
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-block rounded-full border border-[var(--sm-green-border)] bg-[var(--sm-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sm-green-ink)]">
+                          {t("provenance.checkedByEngine")}
+                        </span>
+                        {isApplied && (
+                          <span className="inline-block rounded-full border border-[var(--sm-accent-border)] bg-[var(--sm-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--sm-accent-soft-ink)]">
+                            {t("verdict.fixAppliedBadge")}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm font-bold text-[var(--sm-ink)]">
+                        {fix.label}
+                      </p>
+                      <p className="sm-num text-xs text-[var(--sm-green-ink)]">
+                        {t("verdict.totalCommitments", [
+                          formatSenToRM(fix.schedule.totalCostSen),
+                        ])}
+                      </p>
+                    </div>
+                    {onPreviewFix && (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant={isApplied ? "secondary" : "primary"}
+                          compact
+                          disabled={applyBusy || isApplied}
+                          className={isApplied && onUndoFix ? "flex-1" : "w-full"}
+                          onClick={() => onPreviewFix(fix)}
+                        >
+                          {isApplied
+                            ? t("verdict.fixAppliedBadge")
+                            : applyBusy
+                              ? t("verdict.applyingFixBtn")
+                              : t("verdict.applyFix")}
+                        </Button>
+                        {isApplied && onUndoFix && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            compact
+                            disabled={applyBusy}
+                            onClick={onUndoFix}
+                          >
+                            {t("verdict.undoFixBtn")}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>

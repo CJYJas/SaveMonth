@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { buildSchedule, type Plan, type Schedule, type Setup, type YearMonth } from "@safemonth/core";
 import {
   type CompletionProvenance,
@@ -10,6 +10,7 @@ import {
   type WhatIfResult,
 } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
+import { type CommitPlansResult, useFixApplier } from "../fixApply";
 import { useT } from "../i18n";
 import {
   createSampleRouting,
@@ -35,6 +36,8 @@ interface WhatIfPanelProps {
   onResult: (result: WhatIfResult) => void;
   onFixResult?: (result: FixRedMonthResult) => void;
   onApplyFix?: (fix: VerifiedFix) => void;
+  onCommitPlans?: ((nextPlans: Plan[]) => Promise<CommitPlansResult> | CommitPlansResult) | undefined;
+  onUndoFixApplied?: (() => void) | undefined;
   onClearResult: () => void;
   onTranscribeAudio?: (audio: Blob) => Promise<{
     text: string;
@@ -56,6 +59,8 @@ export function WhatIfPanel({
   onResult,
   onFixResult,
   onApplyFix,
+  onCommitPlans,
+  onUndoFixApplied,
   onClearResult,
   onTranscribeAudio,
 }: WhatIfPanelProps) {
@@ -66,8 +71,44 @@ export function WhatIfPanel({
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [showHardshipLetter, setShowHardshipLetter] = useState(false);
 
+  const baselineSchedule = setup ? buildSchedule(setup, plans) : null;
+  const commitPlans = useCallback(
+    async (
+      nextPlans: Plan[],
+      meta: { fix?: VerifiedFix; previousPlans: Plan[] },
+    ): Promise<CommitPlansResult> => {
+      if (onCommitPlans) {
+        return onCommitPlans(nextPlans);
+      }
+      if (meta.fix) {
+        onApplyFix?.(meta.fix);
+      }
+      return { ok: true };
+    },
+    [onCommitPlans, onApplyFix],
+  );
+
+  const {
+    appliedFix,
+    applyBusy,
+    applyError,
+    applyFix,
+    undoFix,
+    resetAppliedFix,
+  } = useFixApplier({
+    setup,
+    plans,
+    baselineSchedule,
+    commitPlans,
+    t,
+    onAfterUndo: () => {
+      onUndoFixApplied?.();
+    },
+  });
+
   const hasRedMonth = Boolean(
-    activeSchedule?.months.some((m) => m.status === "red"),
+    !appliedFix &&
+      (activeSchedule?.months.some((m) => m.status === "red") ?? false),
   );
 
   useEffect(() => {
@@ -102,6 +143,7 @@ export function WhatIfPanel({
         routing: activeRouting,
       });
       onFixResult?.(res);
+      resetAppliedFix();
     } catch (err) {
       const code = err instanceof Error ? err.message : "unknown";
       setErrorBanner(
@@ -141,6 +183,7 @@ export function WhatIfPanel({
         routing: activeRouting,
       });
       onResult(res);
+      resetAppliedFix();
     } catch (err) {
       const code = err instanceof Error ? err.message : "unknown";
       if (code === "quota_exceeded") {
@@ -224,29 +267,49 @@ export function WhatIfPanel({
       {activeResult && (
         <VerdictResultPanel
           baselineSchedule={
-            setup ? buildSchedule(setup, plans) : activeResult.schedule
+            appliedFix
+              ? appliedFix.previousSchedule
+              : setup
+                ? buildSchedule(setup, plans)
+                : activeResult.schedule
           }
-          simulatedSchedule={activeResult.schedule}
+          simulatedSchedule={
+            appliedFix ? appliedFix.appliedSchedule : activeResult.schedule
+          }
           {...(setup ? { bufferSen: setup.bufferSen } : {})}
-          {...(activeResult.simulatedPurchase
-            ? { purchase: activeResult.simulatedPurchase }
+          {...((appliedFix ? appliedFix.purchase : activeResult.simulatedPurchase)
+            ? {
+                purchase: (appliedFix
+                  ? appliedFix.purchase
+                  : activeResult.simulatedPurchase)!,
+              }
             : {})}
+          isPreview={!appliedFix}
           advisorExplanation={activeResult.explanation}
           usedFallbackTemplate={activeResult.usedFallbackTemplate}
           advisorProvenance={activeResult.provenance}
           toolCallCount={activeResult.toolCallCount}
           fixResult={fixResult}
           fixBusy={fixBusy}
+          appliedFix={appliedFix}
+          applyBusy={applyBusy}
+          applyError={applyError}
           {...(hasRedMonth ? { onFixIt: handleFixIt } : {})}
-          {...(onApplyFix ? { onPreviewFix: onApplyFix } : {})}
+          onPreviewFix={(fix) => void applyFix(fix)}
+          onUndoFix={() => void undoFix()}
           {...(fixResult
             ? { onDraftLetter: () => setShowHardshipLetter(true) }
             : {})}
           onClear={() => {
             setShowHardshipLetter(false);
+            resetAppliedFix();
             onClearResult();
           }}
-          headerBadge={t("verdict.whatIfPreviewBadge")}
+          headerBadge={
+            appliedFix
+              ? t("verdict.fixAppliedBadge")
+              : t("verdict.whatIfPreviewBadge")
+          }
         />
       )}
 
@@ -271,9 +334,16 @@ export function WhatIfPanel({
         </Card>
       )}
 
-      {!activeResult && fixResult && onApplyFix && (
+      {!activeResult && fixResult && (
         <div className="space-y-3">
-          <FixTraceView result={fixResult} onPreviewFix={onApplyFix} />
+          <FixTraceView
+            result={fixResult}
+            onPreviewFix={(fix) => void applyFix(fix)}
+            appliedFix={appliedFix}
+            applyBusy={applyBusy}
+            applyError={applyError}
+            onUndoFix={() => void undoFix()}
+          />
           <div className="flex justify-end">
             <Button
               type="button"

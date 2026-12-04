@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildBriefing,
   buildSchedule,
@@ -37,6 +37,7 @@ import {
   type VerifiedFix,
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
+import { type CommitPlansResult, useFixApplier } from "../../fixApply";
 import { formatSenInput, formatSenToRM } from "../../format";
 import { type Translator, useT } from "../../i18n";
 import { parseSetupForm, type SetupFormFields } from "../../manualForm";
@@ -69,6 +70,7 @@ export interface HomeViewProps {
   onApplySetup: (setup: Setup) => void;
   onPlanSaved: (plan: Plan) => void;
   onPlansBatchSaved?: (plans: Plan[]) => void;
+  onCommitPlans?: ((nextPlans: Plan[]) => Promise<CommitPlansResult> | CommitPlansResult) | undefined;
   onOpenBehind: () => void;
   onOpenWishlist?: (() => void) | undefined;
   onNavigateOverview: () => void;
@@ -270,6 +272,7 @@ export function HomeView({
   onApplySetup,
   onPlanSaved,
   onPlansBatchSaved,
+  onCommitPlans,
   onOpenBehind,
   onOpenWishlist,
   onNavigateOverview,
@@ -644,6 +647,7 @@ export function HomeView({
       setIntent(parsed);
       setHomeFixResult(null);
       setHomeFixPreview(null);
+      resetHomeAppliedFix();
       setShowHardshipLetter(false);
       setCustomChipAnswer("");
     } catch {
@@ -672,6 +676,7 @@ export function HomeView({
       });
       setHomeFixResult(res);
       setHomeFixPreview(null);
+      resetHomeAppliedFix();
     } catch {
       setInputError(t("home.fixCheckErr"));
     } finally {
@@ -728,7 +733,39 @@ export function HomeView({
     [plans, batchPreviewPlans, screenshotPreviewPlans],
   );
   const baselineSchedule = activeSetup ? buildSchedule(activeSetup, plans) : null;
+  const commitHomePlans = useCallback(
+    async (
+      nextPlans: Plan[],
+      meta: { fix?: VerifiedFix; previousPlans: Plan[] },
+    ): Promise<CommitPlansResult> => {
+      if (onCommitPlans) {
+        return onCommitPlans(nextPlans);
+      }
+      if (meta.fix?.purchase && onPlansBatchSaved && nextPlans.length > plans.length) {
+        onPlansBatchSaved(nextPlans.slice(plans.length));
+      }
+      return { ok: true };
+    },
+    [onCommitPlans, onPlansBatchSaved, plans.length],
+  );
+  const {
+    appliedFix: homeAppliedFix,
+    applyBusy: homeApplyBusy,
+    applyError: homeApplyError,
+    applyFix: applyHomeFix,
+    undoFix: undoHomeFix,
+    resetAppliedFix: resetHomeAppliedFix,
+  } = useFixApplier({
+    setup: activeSetup,
+    plans,
+    baselineSchedule,
+    commitPlans: commitHomePlans,
+    t,
+    onAfterApply: (fix) => setHomeFixPreview(fix),
+    onAfterUndo: () => setHomeFixPreview(null),
+  });
   const livePreviewSchedule =
+    homeAppliedFix?.appliedSchedule ??
     homeFixPreview?.schedule ??
     (activeSetup &&
     (previewPurchase ||
@@ -1240,13 +1277,21 @@ export function HomeView({
         <div className="order-1 space-y-4 lg:order-2 lg:col-span-7">
           {baselineSchedule && livePreviewSchedule ? (
             <VerdictResultPanel
-              baselineSchedule={baselineSchedule}
+              baselineSchedule={
+                homeAppliedFix ? homeAppliedFix.previousSchedule : baselineSchedule
+              }
               simulatedSchedule={livePreviewSchedule}
               {...(activeSetup ? { bufferSen: activeSetup.bufferSen } : {})}
-              {...(homeFixPreview?.purchase ?? previewPurchase
-                ? { purchase: (homeFixPreview?.purchase ?? previewPurchase)! }
+              {...((homeAppliedFix
+                ? homeAppliedFix.purchase
+                : homeFixPreview?.purchase ?? previewPurchase)
+                ? {
+                    purchase: (homeAppliedFix
+                      ? homeAppliedFix.purchase
+                      : homeFixPreview?.purchase ?? previewPurchase)!,
+                  }
                 : {})}
-              isPreview
+              isPreview={!homeAppliedFix}
               mode={mode}
               asrProvenance={asrProvenance}
               parserProvenance={
@@ -1254,17 +1299,22 @@ export function HomeView({
               }
               fixResult={homeFixResult}
               fixBusy={homeFixBusy}
+              appliedFix={homeAppliedFix}
+              applyBusy={homeApplyBusy}
+              applyError={homeApplyError}
               onFixIt={() => void handleFixIt()}
-              onPreviewFix={(fix) => setHomeFixPreview(fix)}
+              onPreviewFix={(fix) => void applyHomeFix(fix)}
+              onUndoFix={() => void undoHomeFix()}
               {...(homeFixResult
                 ? { onDraftLetter: () => setShowHardshipLetter(true) }
                 : {})}
-              {...(intent || homeFixResult || homeFixPreview
+              {...(intent || homeFixResult || homeFixPreview || homeAppliedFix
                 ? {
                     onClear: () => {
                       setIntent(null);
                       setHomeFixResult(null);
                       setHomeFixPreview(null);
+                      resetHomeAppliedFix();
                       setShowHardshipLetter(false);
                     },
                   }

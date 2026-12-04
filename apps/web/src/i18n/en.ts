@@ -240,6 +240,18 @@ export const en = {
     noVerifiedFix:
       "No verified fix removes all red months without creating a new red month.",
     applyFix: "Apply Fix",
+    applyingFixBtn: "Applying…",
+    fixAppliedBadge: "Applied",
+    fixAppliedBanner: (label: string, changedMonths: number) =>
+      `Applied: ${label} (${changedMonths} month${changedMonths === 1 ? "" : "s"} updated).`,
+    undoFixBtn: "Undo",
+    undoingFixBtn: "Undoing…",
+    applyVerifyFailed:
+      "Could not verify this fix against the engine. Nothing was applied.",
+    applySignInRequired:
+      "Sign in to save applied changes in Live mode, or switch to Sample mode.",
+    applySaveFailed:
+      "Could not save the applied fix. Your previous plans were kept.",
     seeMonthByMonth: (n: number) => `See month by month (${n} months)`,
     howThisWasChecked: "How this was checked",
     verifiedTemplateEngine: "Verified engine template • Checked by the engine",
@@ -856,6 +868,18 @@ export const en = {
     seeRoomByMonth: "See 12-month Room & schedule",
     clipboardUnavailable:
       "Clipboard copy is unavailable here; copy from the summary below.",
+    addScheduledToPlansBtn: "Add Scheduled Items to Plans",
+    addingScheduledToPlansBtn: "Adding to plans…",
+    addedToPlansBtn: "Added to Plans",
+    addedToPlansBadge: "Added to Plans",
+    addedToPlansBanner: (n: number) =>
+      `Added ${n} wishlist item${n === 1 ? "" : "s"} to your active plans — Overview updated.`,
+    addPlansVerifyFailed:
+      "Could not verify the scheduled items against your plan setup. Nothing was added.",
+    addPlansSignInRequired:
+      "Sign in to save wishlist items to your device plans. Nothing was added.",
+    addPlansSaveFailed:
+      "Could not save plans on this device. Nothing was added.",
   },
 } as const;
 

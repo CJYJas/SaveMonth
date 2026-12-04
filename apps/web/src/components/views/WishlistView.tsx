@@ -23,10 +23,12 @@ import {
   type RoleRouting,
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
+import type { CommitPlansResult } from "../../fixApply";
 import { formatMonthName, formatMonthYear, formatSenInput, formatSenToRM } from "../../format";
 import { I18nProvider, type Translator, useT } from "../../i18n";
 import type { OutputLanguage } from "@safemonth/ai";
 import { computeScheduleDiff } from "../../scheduleDiff";
+import { buildPlansFromScheduledWishlist } from "../../wishlistRealize";
 import {
   createSampleRouting,
   createSampleWishlistRouting,
@@ -66,6 +68,9 @@ export interface WishlistViewProps {
   initialParserProvenance?: CompletionProvenance | undefined;
   t?: Translator | undefined;
   onOpenSettings?: (() => void) | undefined;
+  onCommitPlans?:
+    | ((nextPlans: Plan[]) => Promise<CommitPlansResult> | CommitPlansResult)
+    | undefined;
   onTranscribeAudio?:
     | ((audio: Blob) => Promise<{
         text: string;
@@ -254,6 +259,7 @@ export function WishlistView({
   initialParserProvenance,
   t: tProp,
   onOpenSettings,
+  onCommitPlans,
   onTranscribeAudio,
 }: WishlistViewProps) {
   const t = useT(tProp);
@@ -291,7 +297,14 @@ export function WishlistView({
     CompletionProvenance | undefined
   >(undefined);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [addPlansBusy, setAddPlansBusy] = useState(false);
+  const [addedBatchCount, setAddedBatchCount] = useState<number | null>(null);
+  const [addPlansError, setAddPlansError] = useState<string | null>(null);
+  const [savedNamesById, setSavedNamesById] = useState<
+    ReadonlyMap<string, string>
+  >(() => new Map());
 
+  const addPlansBusyRef = useRef(false);
   const workerRef = useRef<Worker | null>(null);
   const workerSeqRef = useRef(0);
 
@@ -311,6 +324,13 @@ export function WishlistView({
     () => new Map(cards.map((c, idx) => [c.id, c.name.trim() || `#${idx + 1}`])),
     [cards],
   );
+  const displayNameById = useMemo(() => {
+    const merged = new Map(savedNamesById);
+    for (const [id, name] of nameById) {
+      merged.set(id, name);
+    }
+    return merged;
+  }, [nameById, savedNamesById]);
 
   function updateCard(id: string, patch: Partial<WishlistDraftCard>) {
     setCards((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
@@ -384,6 +404,9 @@ export function WishlistView({
   function handleWorkerResult(res: WishlistResult) {
     setOptimiseBusy(false);
     setCopiedSummary(false);
+    setAddedBatchCount(null);
+    setAddPlansError(null);
+    setSavedNamesById(new Map());
     if (res.status === "error") {
       setResult(null);
       setAiNote(null);
@@ -419,6 +442,8 @@ export function WishlistView({
   function handleOptimise() {
     setOptimiseError(null);
     setCopiedSummary(false);
+    setAddedBatchCount(null);
+    setAddPlansError(null);
     if (!setup) {
       setOptimiseError(t("wishlist.errSetupRequired"));
       return;
@@ -514,6 +539,9 @@ export function WishlistView({
     setParserProvenance(undefined);
     setAdvisorProvenance(undefined);
     setAiNote(null);
+    setAddedBatchCount(null);
+    setAddPlansError(null);
+    setSavedNamesById(new Map());
     setSafetyLevel("no_red");
     setConstraints([]);
     setCards(SAMPLE_WISHLIST_ITEMS.map((it, idx) => itemToDraftCard(it, idx)));
@@ -530,11 +558,65 @@ export function WishlistView({
       return;
     }
     try {
-      const text = buildWishlistPlainTextSummary(result, nameById, t);
+      const text = buildWishlistPlainTextSummary(result, displayNameById, t);
       await navigator.clipboard.writeText(text);
       setCopiedSummary(true);
     } catch {
       setOptimiseError(t("wishlist.clipboardUnavailable"));
+    }
+  }
+
+  async function handleAddScheduledToPlans() {
+    if (!result || result.scheduled.length === 0) return;
+    if (addPlansBusyRef.current || addedBatchCount !== null) return;
+
+    addPlansBusyRef.current = true;
+    setAddPlansBusy(true);
+    setAddPlansError(null);
+
+    try {
+      const built = buildPlansFromScheduledWishlist(
+        setup,
+        plans,
+        result,
+        displayNameById,
+      );
+      if (!built.ok) {
+        if (import.meta.env.DEV) {
+          console.error(
+            "[SafeMonth] Wishlist realize verification failed:",
+            built.errorCode,
+          );
+        }
+        setAddPlansError(t("wishlist.addPlansVerifyFailed"));
+        return;
+      }
+
+      if (!onCommitPlans) {
+        setAddPlansError(t("wishlist.addPlansSaveFailed"));
+        return;
+      }
+
+      const commitRes = await onCommitPlans(built.nextPlans);
+      if (!commitRes.ok) {
+        setAddPlansError(
+          commitRes.reason === "sign_in_required"
+            ? t("wishlist.addPlansSignInRequired")
+            : t("wishlist.addPlansSaveFailed"),
+        );
+        return;
+      }
+
+      const snapshot = new Map(displayNameById);
+      const realizedSet = new Set(built.realizedItemIds);
+      setSavedNamesById(snapshot);
+      setCards((prev) => prev.filter((c) => !realizedSet.has(c.id)));
+      setAddedBatchCount(built.realizedCount);
+    } catch {
+      setAddPlansError(t("wishlist.addPlansSaveFailed"));
+    } finally {
+      addPlansBusyRef.current = false;
+      setAddPlansBusy(false);
     }
   }
 
@@ -1044,9 +1126,15 @@ export function WishlistView({
         <Card radius="xl" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
-                {t("common.previewBadge")}
-              </span>
+              {addedBatchCount !== null ? (
+                <span className="rounded-full border border-[var(--sm-green-border)] bg-[var(--sm-green-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-green-ink)]">
+                  {t("wishlist.addedToPlansBadge")}
+                </span>
+              ) : (
+                <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
+                  {t("common.previewBadge")}
+                </span>
+              )}
               {/* Provenance chips strictly from server-returned provenance */}
               {isMockProvenance ? (
                 <span className="inline-flex items-center rounded-full border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-ink-muted)]">
@@ -1131,7 +1219,7 @@ export function WishlistView({
             ) : (
               <ul className="space-y-2">
                 {result.scheduled.map((s) => {
-                  const label = nameById.get(s.itemId) || s.itemId;
+                  const label = displayNameById.get(s.itemId) || s.itemId;
                   const monthName = formatMonthName(s.startMonth, intlLocale);
                   const partsFormatted = s.partsSen
                     .map((p) => formatSenToRM(p))
@@ -1158,6 +1246,35 @@ export function WishlistView({
                 })}
               </ul>
             )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                type="button"
+                variant="primary"
+                disabled={
+                  result.scheduled.length === 0 ||
+                  addPlansBusy ||
+                  addedBatchCount !== null
+                }
+                onClick={() => void handleAddScheduledToPlans()}
+              >
+                {addPlansBusy
+                  ? t("wishlist.addingScheduledToPlansBtn")
+                  : addedBatchCount !== null
+                    ? t("wishlist.addedToPlansBtn")
+                    : t("wishlist.addScheduledToPlansBtn")}
+              </Button>
+            </div>
+
+            {addedBatchCount !== null && (
+              <Notice tone="success">
+                <span role="status" aria-live="polite" className="font-semibold">
+                  {t("wishlist.addedToPlansBanner", [addedBatchCount])}
+                </span>
+              </Notice>
+            )}
+
+            {addPlansError && <Notice tone="error">{addPlansError}</Notice>}
           </div>
 
               {/* Skipped Items */}
@@ -1168,7 +1285,7 @@ export function WishlistView({
               </h3>
               <ul className="space-y-2">
                 {result.skipped.map((sk) => {
-                  const label = nameById.get(sk.itemId) || sk.itemId;
+                  const label = displayNameById.get(sk.itemId) || sk.itemId;
                   const roomAtMiss = resultRoomMap.get(sk.closestMissMonth);
                   return (
                     <li
@@ -1226,7 +1343,9 @@ export function WishlistView({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--sm-ink-muted)]">
                 <span className="font-semibold uppercase tracking-wide">
                   {t("verdict.beforeAndAfter", [diff.changedMonths.length])} ·{" "}
-                  {t("common.previewBadge")}
+                  {addedBatchCount !== null
+                    ? t("wishlist.addedToPlansBadge")
+                    : t("common.previewBadge")}
                 </span>
                 <span className="sm-num font-semibold text-[var(--sm-ink)]">
                   {t("verdict.totalCommitments", [

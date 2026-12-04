@@ -228,6 +228,16 @@ export const zh: StringsTable = {
     fixOptionsAria: "修复方案",
     noVerifiedFix: "没有方案能在不引发新红灯的情况下消除全部缺口月。",
     applyFix: "应用此方案",
+    applyingFixBtn: "应用中…",
+    fixAppliedBadge: "已应用",
+    fixAppliedBanner: (label, changedMonths) =>
+      `已应用：${label}（已更新 ${changedMonths} 个月）。`,
+    undoFixBtn: "撤销",
+    undoingFixBtn: "撤销中…",
+    applyVerifyFailed: "无法通过引擎校验此方案，未进行任何更改。",
+    applySignInRequired:
+      "请在在线模式下登录后保存更改，或切换至示例模式。",
+    applySaveFailed: "无法保存已应用的方案，已保留原有计划。",
     seeMonthByMonth: (n) => `逐月查看（${n} 个月）`,
     howThisWasChecked: "如何校验",
     verifiedTemplateEngine: "已验证引擎模板 • 由引擎检查",
@@ -757,5 +767,16 @@ export const zh: StringsTable = {
     counterfactualHeading: "余量与保持各月绿灯的参考",
     seeRoomByMonth: "查看 12 个月余量与排期",
     clipboardUnavailable: "当前环境不支持剪贴板复制。",
+    addScheduledToPlansBtn: "将已安排物品加入正式计划",
+    addingScheduledToPlansBtn: "正在加入计划…",
+    addedToPlansBtn: "已加入计划",
+    addedToPlansBadge: "已加入计划",
+    addedToPlansBanner: (n) =>
+      `已将 ${n} 项愿望清单物品加入您的正式计划 — 概览已更新。`,
+    addPlansVerifyFailed:
+      "无法根据您的计划设置校验已安排物品，未做任何添加。",
+    addPlansSignInRequired:
+      "请先登录再将愿望清单物品保存到设备计划中，未做任何添加。",
+    addPlansSaveFailed: "无法在此设备上保存计划，未做任何添加。",
   },
 };
