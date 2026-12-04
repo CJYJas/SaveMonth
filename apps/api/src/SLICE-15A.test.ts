@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import llmEntry, { invokeLlmNodeHandler } from "../../../api/llm";
+import llmEntry, { invokeLlmNodeHandler } from "./llmNode";
 import { createQuotaChecker, type QuotaStore } from "./middleware/quota";
 import type { TokenVerifier } from "./middleware/verifyToken";
 import type { LlmLogEntry } from "./llm";
@@ -34,15 +34,18 @@ const fixedNow = () => new Date("2026-11-30T15:00:00.000Z");
 
 function createMockReqRes(opts: {
   method?: string;
+  url?: string;
   headers?: Record<string, string>;
   body?: unknown;
 }) {
   const req = new PassThrough() as PassThrough & {
     method?: string;
+    url?: string;
     headers: Record<string, string>;
     body?: unknown;
   };
   req.method = opts.method ?? "POST";
+  if (opts.url !== undefined) req.url = opts.url;
   req.headers = opts.headers ?? {};
   req.body = opts.body;
   req.end();
@@ -185,6 +188,45 @@ describe("SLICE-15A root api/llm.ts wrapper", () => {
     expect(over.readResult()).toEqual({
       status: 429,
       body: { error: "quota_exceeded" },
+    });
+  });
+
+  it("SLICE-15A: bundled api/llm.mjs serves GET ?health=1 as 200 OK and enforces 405/401", async () => {
+    const mod = (await import(
+      new URL("../../../api/llm.mjs", import.meta.url).href
+    )) as { default: typeof llmEntry };
+    const bundledLlmEntry = mod.default;
+    expect(typeof bundledLlmEntry).toBe("function");
+
+    const health = createMockReqRes({
+      method: "GET",
+      url: "/api/llm?health=1",
+    });
+    await bundledLlmEntry(health.req, health.res);
+    expect(health.readResult()).toEqual({
+      status: 200,
+      body: { ok: true, mode: "vercel" },
+    });
+
+    const plainGet = createMockReqRes({
+      method: "GET",
+      url: "/api/llm",
+    });
+    await bundledLlmEntry(plainGet.req, plainGet.res);
+    expect(plainGet.readResult()).toEqual({
+      status: 405,
+      body: { error: "method_not_allowed" },
+    });
+
+    const unauthPost = createMockReqRes({
+      method: "POST",
+      url: "/api/llm",
+      body: { role: "reader" },
+    });
+    await bundledLlmEntry(unauthPost.req, unauthPost.res);
+    expect(unauthPost.readResult()).toEqual({
+      status: 401,
+      body: { error: "unauthorized" },
     });
   });
 });

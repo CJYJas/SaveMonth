@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { handleLlm, type LlmHandlerDeps } from "../apps/api/src/llm";
+import { handleLlm, type LlmHandlerDeps } from "./llm";
 
 export type NodeRequest = {
   method?: string | undefined;
+  url?: string | undefined;
   headers: IncomingMessage["headers"];
   body?: unknown;
 } & AsyncIterable<unknown>;
@@ -14,6 +15,30 @@ export type NodeResponse = {
   status?: (code: number) => { json: (body: unknown) => void };
 };
 
+function isHealthCheckUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl, "http://localhost");
+    return parsed.searchParams.get("health") === "1";
+  } catch {
+    return rawUrl.includes("health=1");
+  }
+}
+
+function writeJsonResponse(
+  res: NodeResponse,
+  status: number,
+  body: unknown,
+): void {
+  if (res.status) {
+    res.status(status).json(body);
+    return;
+  }
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify(body));
+}
+
 function normalizeHeaders(
   headers: IncomingMessage["headers"],
 ): Record<string, string | undefined> {
@@ -24,10 +49,9 @@ function normalizeHeaders(
   return normalized;
 }
 
-async function readBodyIfMissing(req: NodeRequest): Promise<{
-  ok: true;
-  body: unknown;
-} | { ok: false }> {
+async function readBodyIfMissing(
+  req: NodeRequest,
+): Promise<{ ok: true; body: unknown } | { ok: false }> {
   if (req.body !== undefined) {
     return { ok: true, body: req.body };
   }
@@ -58,34 +82,28 @@ export async function invokeLlmNodeHandler(
   res: NodeResponse,
   deps?: LlmHandlerDeps,
 ): Promise<void> {
+  const method = (req.method ?? "GET").toUpperCase();
+  if (method === "GET" && isHealthCheckUrl(req.url)) {
+    writeJsonResponse(res, 200, { ok: true, mode: "vercel" });
+    return;
+  }
+
   const parsed = await readBodyIfMissing(req);
   if (!parsed.ok) {
-    if (res.status) {
-      res.status(400).json({ error: "invalid_json" });
-      return;
-    }
-    res.statusCode = 400;
-    res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ error: "invalid_json" }));
+    writeJsonResponse(res, 400, { error: "invalid_json" });
     return;
   }
 
   const result = await handleLlm(
     {
-      method: req.method ?? "GET",
+      method,
       headers: normalizeHeaders(req.headers),
       body: parsed.body,
     },
     deps,
   );
 
-  if (res.status) {
-    res.status(result.status).json(result.body);
-    return;
-  }
-  res.statusCode = result.status;
-  res.setHeader("Content-Type", "application/json");
-  res.end(JSON.stringify(result.body));
+  writeJsonResponse(res, result.status, result.body);
 }
 
 export default async function handler(

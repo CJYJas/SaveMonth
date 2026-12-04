@@ -20,4 +20,10 @@ export {
   type TokenVerifier,
   type VerifyTokenResult,
 } from "./middleware/verifyToken";
+export {
+  default as vercelLlmNodeHandler,
+  invokeLlmNodeHandler,
+  type NodeRequest,
+  type NodeResponse,
+} from "./llmNode";
 export { createOpenRouterUpstream } from "./upstream";

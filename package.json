@@ -5,6 +5,7 @@
   "packageManager": "pnpm@12.23.0",
   "scripts": {
     "dev": "pnpm --filter @safemonth/web dev",
+    "build": "pnpm --filter @safemonth/api build && pnpm --filter @safemonth/web build",
     "test": "vitest run",
     "typecheck": "pnpm -r typecheck",
     "eval": "pnpm --filter @safemonth/eval eval",
