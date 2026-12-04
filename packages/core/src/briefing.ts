@@ -100,7 +100,7 @@ export function buildBriefing(
         plansOutflowSen: m.plansOutflowSen,
         incomeShareTenthsPct: computeIncomeShareTenthsPct(
           m.plansOutflowSen,
-          setup.incomeSen,
+          m.incomeSen,
         ),
       };
     }

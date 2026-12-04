@@ -1,6 +1,7 @@
 import {
   buildWindowMonths,
   type MonthStatus,
+  resolveMonthSetup,
   type Schedule,
   type ScheduleMonth,
   toMonthIndex,
@@ -166,19 +167,21 @@ export function buildSchedule(
       }
     }
 
-    const outflowSen = setup.fixedCostsSen + plansOutflowSen + purchaseOutflowSen;
-    const netSen = setup.incomeSen - outflowSen;
+    const resolved = resolveMonthSetup(setup, month);
+    const outflowSen =
+      resolved.fixedCostsSen + plansOutflowSen + purchaseOutflowSen;
+    const netSen = resolved.incomeSen - outflowSen;
     windowOutflowSen += outflowSen;
 
     months.push({
       month,
-      incomeSen: setup.incomeSen,
-      fixedCostsSen: setup.fixedCostsSen,
+      incomeSen: resolved.incomeSen,
+      fixedCostsSen: resolved.fixedCostsSen,
       plansOutflowSen,
       purchaseOutflowSen,
       outflowSen,
       netSen,
-      status: classifyStatus(netSen, setup.bufferSen),
+      status: classifyStatus(netSen, resolved.bufferSen),
     });
   }
 

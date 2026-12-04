@@ -1,5 +1,5 @@
 import { buildSchedule } from "./engine";
-import type { MonthStatus, Schedule } from "./schedule";
+import { type MonthStatus, resolveMonthSetup, type Schedule } from "./schedule";
 import type { Plan, Purchase, Setup, YearMonth } from "./schemas";
 import {
   type WishlistScheduledItem,
@@ -22,17 +22,23 @@ export interface MonthRoom {
  */
 export function roomFromSchedule(
   schedule: Schedule,
-  bufferSen: number,
+  bufferOrSetup: number | Setup,
 ): MonthRoom[] {
-  return schedule.months.map((m) => ({
-    month: m.month,
-    status: m.status,
-    netSen: m.netSen,
-    bufferSen,
-    roomSen: Math.max(0, m.netSen - bufferSen),
-    gapToGreenSen: Math.max(0, bufferSen - m.netSen),
-    gapToSafeSen: Math.max(0, -m.netSen),
-  }));
+  return schedule.months.map((m) => {
+    const bufferSen =
+      typeof bufferOrSetup === "number"
+        ? bufferOrSetup
+        : resolveMonthSetup(bufferOrSetup, m.month).bufferSen;
+    return {
+      month: m.month,
+      status: m.status,
+      netSen: m.netSen,
+      bufferSen,
+      roomSen: Math.max(0, m.netSen - bufferSen),
+      gapToGreenSen: Math.max(0, bufferSen - m.netSen),
+      gapToSafeSen: Math.max(0, -m.netSen),
+    };
+  });
 }
 
 /**
@@ -46,7 +52,7 @@ export function roomByMonth(
   const schedule = purchase
     ? buildSchedule(setup, plans, purchase)
     : buildSchedule(setup, plans);
-  return roomFromSchedule(schedule, setup.bufferSen);
+  return roomFromSchedule(schedule, setup);
 }
 
 /**

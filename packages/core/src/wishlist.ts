@@ -3,6 +3,7 @@ import {
   buildWindowMonths,
   fromMonthIndex,
   type MonthStatus,
+  resolveMonthSetup,
   type Schedule,
   type ScheduleMonth,
   toMonthIndex,
@@ -321,7 +322,6 @@ function validateAndNormaliseInputs(
   const baseOutflow = baselineSchedule.months.map((m) => m.outflowSen);
 
   const safetyLevel = options.safetyLevel ?? "no_red";
-  const baseThreshold = safetyLevel === "stay_green" ? setup.bufferSen : 0;
   let protectSavingsSen = 0;
   let noInstalments = false;
   let maxTermCap = Number.POSITIVE_INFINITY;
@@ -342,7 +342,10 @@ function validateAndNormaliseInputs(
     }
   }
 
-  const threshold = baseThreshold + protectSavingsSen;
+  const baseThresholds = windowMonths.map((ym) =>
+    safetyLevel === "stay_green" ? resolveMonthSetup(setup, ym).bufferSen : 0,
+  );
+  const thresholds = baseThresholds.map((bt) => bt + protectSavingsSen);
   const baselineViolatesOutflowCap = maxOutflowCap.some(
     (cap, idx) => Number.isFinite(cap) && baseOutflow[idx]! > cap,
   );
@@ -457,7 +460,7 @@ function validateAndNormaliseInputs(
           for (let mIdx = opt.startIdx; mIdx <= endIdx; mIdx += 1) {
             const part = opt.partsSen[mIdx - opt.startIdx] ?? 0;
             if (part <= 0) continue;
-            if (baseNet[mIdx]! - part < threshold) return false;
+            if (baseNet[mIdx]! - part < thresholds[mIdx]!) return false;
             if (baseOutflow[mIdx]! + part > maxOutflowCap[mIdx]!) return false;
           }
           return true;
@@ -500,8 +503,8 @@ function validateAndNormaliseInputs(
     baselineSchedule,
     baseNet,
     baseOutflow,
-    baseThreshold,
-    threshold,
+    baseThresholds,
+    thresholds,
     maxOutflowCap,
     baselineViolatesOutflowCap,
     normalisedItems,
@@ -524,7 +527,7 @@ function buildFinalSchedule(
       purchaseOutflowSen,
       outflowSen,
       netSen,
-      status: classifyStatus(netSen, setup.bufferSen),
+      status: classifyStatus(netSen, resolveMonthSetup(setup, m.month).bufferSen),
     };
   });
 
@@ -546,8 +549,8 @@ function computeSkippedDetails(
   finalParts: readonly number[],
   baseNet: readonly number[],
   baseOutflow: readonly number[],
-  baseThreshold: number,
-  threshold: number,
+  baseThresholds: readonly number[],
+  thresholds: readonly number[],
   maxOutflowCap: readonly number[],
   baselineViolatesOutflowCap: boolean,
   windowMonths: readonly YearMonth[],
@@ -564,7 +567,7 @@ function computeSkippedDetails(
       for (let mIdx = opt.startIdx; mIdx <= endIdx; mIdx += 1) {
         const part = opt.partsSen[mIdx - opt.startIdx] ?? 0;
         if (part <= 0) continue;
-        if (finalNet[mIdx]! - part < baseThreshold) return false;
+        if (finalNet[mIdx]! - part < baseThresholds[mIdx]!) return false;
       }
       return true;
     });
@@ -575,7 +578,7 @@ function computeSkippedDetails(
         for (let mIdx = opt.startIdx; mIdx <= endIdx; mIdx += 1) {
           const part = opt.partsSen[mIdx - opt.startIdx] ?? 0;
           if (part <= 0) continue;
-          if (finalNet[mIdx]! - part < threshold) return false;
+          if (finalNet[mIdx]! - part < thresholds[mIdx]!) return false;
           if (finalOutflow[mIdx]! + part > maxOutflowCap[mIdx]!) return false;
         }
         return true;
@@ -587,33 +590,33 @@ function computeSkippedDetails(
 
   const optionsToMeasure =
     item.constraintOptions.length > 0 ? item.constraintOptions : item.allOptions;
-  let bestWorstNet = Number.NEGATIVE_INFINITY;
+  let bestWorstSlack = Number.NEGATIVE_INFINITY;
   let bestWorstMonthIdx = item.allOptions[0]?.startIdx ?? 0;
 
   for (const opt of optionsToMeasure) {
     const endIdx = Math.min(11, opt.startIdx + opt.partsSen.length - 1);
-    let optWorstNet = Number.POSITIVE_INFINITY;
+    let optWorstSlack = Number.POSITIVE_INFINITY;
     let optWorstIdx = opt.startIdx;
     for (let mIdx = opt.startIdx; mIdx <= endIdx; mIdx += 1) {
       const part = opt.partsSen[mIdx - opt.startIdx] ?? 0;
       if (part <= 0) continue;
-      const net = finalNet[mIdx]! - part;
-      if (net < optWorstNet) {
-        optWorstNet = net;
+      const slack = finalNet[mIdx]! - part - thresholds[mIdx]!;
+      if (slack < optWorstSlack) {
+        optWorstSlack = slack;
         optWorstIdx = mIdx;
       }
     }
     if (
-      optWorstNet > bestWorstNet ||
-      (optWorstNet === bestWorstNet && optWorstIdx < bestWorstMonthIdx)
+      optWorstSlack > bestWorstSlack ||
+      (optWorstSlack === bestWorstSlack && optWorstIdx < bestWorstMonthIdx)
     ) {
-      bestWorstNet = optWorstNet;
+      bestWorstSlack = optWorstSlack;
       bestWorstMonthIdx = optWorstIdx;
     }
   }
 
-  const miss = Number.isFinite(bestWorstNet)
-    ? Math.max(0, threshold - bestWorstNet)
+  const miss = Number.isFinite(bestWorstSlack)
+    ? Math.max(0, -bestWorstSlack)
     : 0;
   return {
     itemId: item.id,
@@ -644,8 +647,8 @@ export function optimiseWishlist(
     baselineSchedule,
     baseNet,
     baseOutflow,
-    baseThreshold,
-    threshold,
+    baseThresholds,
+    thresholds,
     maxOutflowCap,
     baselineViolatesOutflowCap,
     normalisedItems,
@@ -767,7 +770,7 @@ export function optimiseWishlist(
       for (let mIdx = opt.startIdx; mIdx <= endIdx; mIdx += 1) {
         const nextAdded =
           addedParts[mIdx]! + (opt.partsSen[mIdx - opt.startIdx] ?? 0);
-        if (baseNet[mIdx]! - nextAdded < threshold) {
+        if (baseNet[mIdx]! - nextAdded < thresholds[mIdx]!) {
           ok = false;
           break;
         }
@@ -866,8 +869,8 @@ export function optimiseWishlist(
         finalParts,
         baseNet,
         baseOutflow,
-        baseThreshold,
-        threshold,
+        baseThresholds,
+        thresholds,
         maxOutflowCap,
         baselineViolatesOutflowCap,
         windowMonths,

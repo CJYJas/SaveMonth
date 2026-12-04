@@ -276,7 +276,7 @@ export function WhatIfPanel({
           simulatedSchedule={
             appliedFix ? appliedFix.appliedSchedule : activeResult.schedule
           }
-          {...(setup ? { bufferSen: setup.bufferSen } : {})}
+          {...(setup ? { setup, bufferSen: setup.bufferSen } : {})}
           {...((appliedFix ? appliedFix.purchase : activeResult.simulatedPurchase)
             ? {
                 purchase: (appliedFix

@@ -885,6 +885,18 @@ function describeRejectionReason(
  * Executes engine tools locally, enforces max 8 tool calls, ~12 model calls,
  * wall-clock limit, and grounds every RM figure & month against core outputs.
  */
+function collectSetupBufferSen(setup: Setup): number[] {
+  const buffers = [setup.bufferSen];
+  if (setup.monthlyOverrides) {
+    for (const ov of Object.values(setup.monthlyOverrides)) {
+      if (ov?.safetyBufferSen !== undefined) {
+        buffers.push(ov.safetyBufferSen);
+      }
+    }
+  }
+  return buffers;
+}
+
 export async function runWhatIfAgent(
   req: WhatIfRequest,
 ): Promise<WhatIfResult> {
@@ -892,7 +904,7 @@ export async function runWhatIfAgent(
   let activeSchedule = baselineSchedule;
   let simulatedPurchase: Purchase | undefined;
   const seenSchedules: Schedule[] = [baselineSchedule];
-  const extraAllowedSen: number[] = [req.setup.bufferSen];
+  const extraAllowedSen: number[] = collectSetupBufferSen(req.setup);
 
   const allowFallback = req.allowFallback ?? false;
   const protocol = req.toolProtocol ?? "auto";
@@ -1200,7 +1212,7 @@ export async function runFixRedMonthAgent(
 ): Promise<FixRedMonthResult> {
   const baselineSchedule = buildSchedule(req.setup, req.plans, req.purchase);
   const seenSchedules: Schedule[] = [baselineSchedule];
-  const extraAllowedSen: number[] = [req.setup.bufferSen];
+  const extraAllowedSen: number[] = collectSetupBufferSen(req.setup);
 
   const verifiedFixes: VerifiedFix[] = [];
   const rejectedCandidates: RejectedCandidate[] = [];

@@ -1,5 +1,5 @@
 import { buildSchedule } from "./engine";
-import { buildWindowMonths, type Schedule, toMonthIndex } from "./schedule";
+import { buildWindowMonths, resolveMonthSetup, type Schedule, toMonthIndex } from "./schedule";
 import type { Constraint, Plan, Purchase, Setup, YearMonth } from "./schemas";
 
 export type InstalmentTerm = 3 | 6 | 12;
@@ -53,8 +53,13 @@ function satisfiesConstraints(
         if (term > constraint.n) return false;
         break;
       case "protect_savings": {
-        const threshold = setup.bufferSen + constraint.amountSen;
-        if (affectedMonths.some((m) => m.netSen < threshold)) {
+        if (
+          affectedMonths.some(
+            (m) =>
+              m.netSen <
+              resolveMonthSetup(setup, m.month).bufferSen + constraint.amountSen,
+          )
+        ) {
           return false;
         }
         break;

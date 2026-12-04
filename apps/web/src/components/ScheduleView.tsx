@@ -1,10 +1,16 @@
-import { roomFromSchedule, type Schedule, type YearMonth } from "@safemonth/core";
+import {
+  roomFromSchedule,
+  type Schedule,
+  type Setup,
+  type YearMonth,
+} from "@safemonth/core";
 import { formatSenToRM } from "../format";
 import { useT } from "../i18n";
 import { Card, MonthTile, StatusBadge } from "./ui";
 
 interface ScheduleViewProps {
   schedule: Schedule;
+  setup?: Setup | undefined;
   bufferSen?: number | undefined;
   probabilities?: Readonly<Record<YearMonth, number>> | null;
   simulating?: boolean;
@@ -19,6 +25,7 @@ function formatProbability(p: number | undefined): string {
 
 export function ScheduleView({
   schedule,
+  setup,
   bufferSen,
   probabilities,
   simulating = false,
@@ -29,9 +36,10 @@ export function ScheduleView({
   const greenCount = schedule.months.filter((m) => m.status === "green").length;
   const amberCount = schedule.months.filter((m) => m.status === "amber").length;
   const redCount = schedule.months.filter((m) => m.status === "red").length;
+  const roomTarget = setup ?? bufferSen;
   const roomByYm =
-    bufferSen !== undefined
-      ? new Map(roomFromSchedule(schedule, bufferSen).map((r) => [r.month, r]))
+    roomTarget !== undefined
+      ? new Map(roomFromSchedule(schedule, roomTarget).map((r) => [r.month, r]))
       : null;
 
   return (

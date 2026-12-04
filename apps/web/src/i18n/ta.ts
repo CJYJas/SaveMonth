@@ -661,7 +661,7 @@ export const ta: StringsTable = {
     errInvalidInterest: (term) => `${term}-மாத வட்டித் தொகை தவறானது.`,
   },
   setupForm: {
-    title: "1. மாதாந்திர அமைப்பு",
+    title: "1. மாதாந்திர அமைப்பு · இயல்புநிலை மாத அடிப்படை",
     subtitle: "மாதாந்திர நிகர வருமானம், நிலையான செலவுகள் மற்றும் பாதுகாப்பு கையிருப்பை உள்ளிடவும்.",
     incomeLabel: "மாத வருமானம் (RM)",
     incomePlaceholder: "எ.கா. 4000 அல்லது RM4,000.00",
@@ -674,6 +674,22 @@ export const ta: StringsTable = {
     applyBtn: "அமைப்பைப் பயன்படுத்து",
     interpretedStartMonth: (month, notes) =>
       `தொடக்க மாதம் ${month} எனப் பொருள் கொள்ளப்பட்டது (${notes}).`,
+    overridesToggle: "மாதந்தோறும் மாற்றங்கள் (விருப்பம்)",
+    overridesHint:
+      "இயல்புநிலை மாத அடிப்படையைப் பயன்படுத்த எந்தக் கட்டத்தையும் காலியாக விடவும். போனஸ் மாதங்கள், பண்டிகைச் செலவுகள் அல்லது வருடாந்திர சாலை வரி/காப்பீட்டிற்குப் பயனுள்ளது.",
+    overridesModifiedCount: (n) => `${n} ${n === 1 ? "மாதம்" : "மாதங்கள்"} மாற்றப்பட்டது`,
+    overridesMonthCol: "மாதம்",
+    overridesIncomeCol: "வருமானம் (RM)",
+    overridesFixedCol: "நிலையான செலவு (RM)",
+    overridesBufferCol: "பாதுகாப்பு கையிருப்பு (RM)",
+    overridesResetRow: "மீட்டமை",
+    overridesResetMonth: "இந்த மாதத்தை மீட்டமை",
+    overridesResetAll: "அனைத்து மாற்றங்களையும் மீட்டமை",
+    overridesSelectLabel: "மாற்ற வேண்டிய மாதத்தைத் தேர்ந்தெடு",
+    overridesRemoveChipAria: (month) => `${month} மாற்றத்தை நீக்கு`,
+    overridesModifiedBadge: "தனிப்பயன்",
+    overridesErrInvalid: "எதிர்மறையற்ற RM தொகையை உள்ளிடவும் அல்லது காலியாக விடவும்.",
+    overridesSaveBtn: "மாற்றங்களைச் சேமி",
   },
   storage: {
     unlockTitle: "உள்ளூர் தரவைத் திற",

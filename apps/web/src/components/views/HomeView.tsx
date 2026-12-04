@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildBriefing,
   buildSchedule,
+  buildWindowMonths,
   type Plan,
   type ProactiveBriefing,
   type Schedule,
@@ -40,7 +41,7 @@ import type { AppMode } from "../../auth/AuthControls";
 import { type CommitPlansResult, useFixApplier } from "../../fixApply";
 import { formatSenInput, formatSenToRM } from "../../format";
 import { type Translator, useT } from "../../i18n";
-import { parseSetupForm, type SetupFormFields } from "../../manualForm";
+import { parseSetupForm, pruneMonthlyOverrides, type SetupFormFields } from "../../manualForm";
 import {
   createSampleBatchIntentRouting,
   createSampleIntentRouting,
@@ -437,7 +438,11 @@ export function HomeView({
     }
     setBudgetError(null);
     setEditingBudget(false);
-    onApplySetup(res.value);
+    const windowSet = new Set(buildWindowMonths(res.value.startMonth, 12));
+    const preserved = pruneMonthlyOverrides(setup?.monthlyOverrides, windowSet);
+    onApplySetup(
+      preserved ? { ...res.value, monthlyOverrides: preserved } : res.value,
+    );
   }
 
   function handleScreenshotFiles(fileList: FileList | null | undefined) {
@@ -1281,7 +1286,7 @@ export function HomeView({
                 homeAppliedFix ? homeAppliedFix.previousSchedule : baselineSchedule
               }
               simulatedSchedule={livePreviewSchedule}
-              {...(activeSetup ? { bufferSen: activeSetup.bufferSen } : {})}
+              {...(activeSetup ? { setup: activeSetup, bufferSen: activeSetup.bufferSen } : {})}
               {...((homeAppliedFix
                 ? homeAppliedFix.purchase
                 : homeFixPreview?.purchase ?? previewPurchase)

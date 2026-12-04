@@ -1,4 +1,5 @@
 import { buildSchedule } from "./engine";
+import { resolveMonthSetup } from "./schedule";
 import type { Plan, Purchase, Setup, YearMonth } from "./schemas";
 
 export interface MonteCarloOptions {
@@ -68,15 +69,16 @@ export function runMonteCarlo(
   }
 
   const schedule = buildSchedule(setup, plans, purchase);
-  const expenseSd = expenseSdPct * setup.fixedCostsSen;
-  const incomeSd = incomeSdPct * setup.incomeSen;
   const rng = mulberry32(seed);
 
   const months: MonteCarloMonth[] = schedule.months.map((m) => {
+    const resolved = resolveMonthSetup(setup, m.month);
+    const expenseSd = expenseSdPct * resolved.fixedCostsSen;
+    const incomeSd = incomeSdPct * resolved.incomeSen;
     if (expenseSd === 0 && incomeSd === 0) {
       return {
         month: m.month,
-        pGreen: m.netSen >= setup.bufferSen ? 1 : 0,
+        pGreen: m.netSen >= resolved.bufferSen ? 1 : 0,
       };
     }
 
@@ -87,7 +89,7 @@ export function runMonteCarlo(
       const incDelta =
         incomeSd === 0 ? 0 : Math.round(sampleStandardNormal(rng) * incomeSd);
       const trialNetSen = m.incomeSen + incDelta - (m.outflowSen + expDelta);
-      if (trialNetSen >= setup.bufferSen) {
+      if (trialNetSen >= resolved.bufferSen) {
         greenCount += 1;
       }
     }

@@ -688,12 +688,12 @@ export const en = {
     errInvalidInterest: (term: number) => `Invalid ${term}-month interest amount.`,
   },
   setupForm: {
-    title: "1. Monthly Setup",
+    title: "1. Monthly Setup · Default Monthly Baseline",
     subtitle:
       "Enter monthly take-home income, fixed costs, and target safety buffer.",
     incomeLabel: "Monthly Income (RM)",
     incomePlaceholder: "e.g. 4000 or RM4,000.00",
-    fixedLabel: "Fixed Costs (RM)",
+    fixedLabel: "Fixed Expenses (RM)",
     fixedPlaceholder: "e.g. 2500",
     bufferLabel: "Safety Buffer (RM)",
     bufferPlaceholder: "e.g. 300",
@@ -702,6 +702,23 @@ export const en = {
     applyBtn: "Apply Setup",
     interpretedStartMonth: (month: string, notes: string) =>
       `Interpreted start month as ${month} (${notes}).`,
+    overridesToggle: "Per-Month Adjustments (Optional)",
+    overridesHint:
+      "Leave any field empty to use your Default Monthly Baseline. Useful for bonus months, festive spending, or annual road tax and insurance.",
+    overridesModifiedCount: (n: number) =>
+      `${n} month${n === 1 ? "" : "s"} adjusted`,
+    overridesMonthCol: "Month",
+    overridesIncomeCol: "Income (RM)",
+    overridesFixedCol: "Fixed Expenses (RM)",
+    overridesBufferCol: "Safety Buffer (RM)",
+    overridesResetRow: "Reset",
+    overridesResetMonth: "Reset this month",
+    overridesResetAll: "Reset all overrides",
+    overridesSelectLabel: "Select month to adjust",
+    overridesRemoveChipAria: (month: string) => `Clear adjustment for ${month}`,
+    overridesModifiedBadge: "Custom",
+    overridesErrInvalid: "Enter a non-negative RM amount or leave blank.",
+    overridesSaveBtn: "Save Adjustments",
   },
   storage: {
     unlockTitle: "Unlock Local Data",

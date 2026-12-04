@@ -626,7 +626,7 @@ export function WishlistView({
   const resultRooms = useMemo(
     () =>
       result && setup
-        ? roomFromSchedule(result.schedule, setup.bufferSen)
+        ? roomFromSchedule(result.schedule, setup)
         : [],
     [result, setup],
   );
@@ -1399,6 +1399,7 @@ export function WishlistView({
                 <I18nProvider value={t}>
                   <ScheduleView
                     schedule={result.schedule}
+                    setup={setup}
                     bufferSen={setup.bufferSen}
                     hideSummaryHeader
                   />

@@ -34,6 +34,46 @@ export function fromMonthIndex(index: number): YearMonth {
   return `${year}-${String(month).padStart(2, "0")}`;
 }
 
+/** Resolved monthly income, fixed costs, and safety buffer in integer sen. */
+export interface ResolvedMonthSetup {
+  incomeSen: number;
+  fixedCostsSen: number;
+  bufferSen: number;
+}
+
+/**
+ * Resolve per-month income, fixed expenses, and safety buffer for `month`
+ * using `setup.monthlyOverrides?.[month]` with fallback to the default baseline.
+ */
+export function resolveMonthSetup(
+  setup: {
+    incomeSen: number;
+    fixedCostsSen: number;
+    bufferSen: number;
+    monthlyOverrides?:
+      | Readonly<
+          Record<
+            string,
+            | {
+                monthlyIncomeSen?: number | undefined;
+                fixedExpensesSen?: number | undefined;
+                safetyBufferSen?: number | undefined;
+              }
+            | undefined
+          >
+        >
+      | undefined;
+  },
+  month: YearMonth,
+): ResolvedMonthSetup {
+  const ov = setup.monthlyOverrides?.[month];
+  return {
+    incomeSen: ov?.monthlyIncomeSen ?? setup.incomeSen,
+    fixedCostsSen: ov?.fixedExpensesSen ?? setup.fixedCostsSen,
+    bufferSen: ov?.safetyBufferSen ?? setup.bufferSen,
+  };
+}
+
 /** Build `count` consecutive YYYY-MM strings starting at `startMonth`. */
 export function buildWindowMonths(
   startMonth: YearMonth,

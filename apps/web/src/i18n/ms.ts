@@ -677,12 +677,12 @@ export const ms: StringsTable = {
     errInvalidInterest: (term) => `Jumlah faedah ${term}-bulan tidak sah.`,
   },
   setupForm: {
-    title: "1. Persediaan Bulanan",
+    title: "1. Persediaan Bulanan · Garis Asas Bulanan Lalai",
     subtitle:
       "Masukkan pendapatan bersih bulanan, kos tetap, dan sasaran penampan keselamatan.",
     incomeLabel: "Pendapatan Bulanan (RM)",
     incomePlaceholder: "cth. 4000 atau RM4,000.00",
-    fixedLabel: "Kos Tetap (RM)",
+    fixedLabel: "Perbelanjaan Tetap (RM)",
     fixedPlaceholder: "cth. 2500",
     bufferLabel: "Penampan Keselamatan (RM)",
     bufferPlaceholder: "cth. 300",
@@ -691,6 +691,22 @@ export const ms: StringsTable = {
     applyBtn: "Gunakan Persediaan",
     interpretedStartMonth: (month, notes) =>
       `Bulan mula ditafsir sebagai ${month} (${notes}).`,
+    overridesToggle: "Pelarasan Mengikut Bulan (Pilihan)",
+    overridesHint:
+      "Biarkan kosong untuk guna Garis Asas Bulanan Lalai. Sesuai untuk bulan bonus, perbelanjaan perayaan, atau cukai jalan dan insurans tahunan.",
+    overridesModifiedCount: (n) => `${n} bulan dilaraskan`,
+    overridesMonthCol: "Bulan",
+    overridesIncomeCol: "Pendapatan (RM)",
+    overridesFixedCol: "Perbelanjaan Tetap (RM)",
+    overridesBufferCol: "Penampan Keselamatan (RM)",
+    overridesResetRow: "Set semula",
+    overridesResetMonth: "Set semula bulan ini",
+    overridesResetAll: "Set semula semua pelarasan",
+    overridesSelectLabel: "Pilih bulan untuk dilaraskan",
+    overridesRemoveChipAria: (month) => `Padam pelarasan untuk ${month}`,
+    overridesModifiedBadge: "Tersuai",
+    overridesErrInvalid: "Masukkan jumlah RM bukan negatif atau biarkan kosong.",
+    overridesSaveBtn: "Simpan Pelarasan",
   },
   storage: {
     unlockTitle: "Buka Kunci Data Tempatan",

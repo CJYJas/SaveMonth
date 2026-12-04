@@ -608,7 +608,7 @@ export const zh: StringsTable = {
     errInvalidInterest: (term) => `${term} 个月利息金额无效。`,
   },
   setupForm: {
-    title: "1. 月度设置",
+    title: "1. 月度设置 · 默认月度基准",
     subtitle: "填写每月实得收入、固定支出以及目标安全缓冲。",
     incomeLabel: "月收入 (RM)",
     incomePlaceholder: "例：4000 或 RM4,000.00",
@@ -621,6 +621,22 @@ export const zh: StringsTable = {
     applyBtn: "应用设置",
     interpretedStartMonth: (month, notes) =>
       `已将起始月份解析为 ${month}（${notes}）。`,
+    overridesToggle: "按月微调（可选）",
+    overridesHint:
+      "留空表示沿用默认月度基准。适用于奖金月份、节庆开支或年度路税与车险。",
+    overridesModifiedCount: (n) => `已调整 ${n} 个月`,
+    overridesMonthCol: "月份",
+    overridesIncomeCol: "收入 (RM)",
+    overridesFixedCol: "固定支出 (RM)",
+    overridesBufferCol: "安全缓冲 (RM)",
+    overridesResetRow: "重置",
+    overridesResetMonth: "重置本月",
+    overridesResetAll: "重置所有微调",
+    overridesSelectLabel: "选择要调整的月份",
+    overridesRemoveChipAria: (month) => `清除 ${month} 的微调`,
+    overridesModifiedBadge: "已调整",
+    overridesErrInvalid: "请输入非负 RM 金额，或留空以使用默认值。",
+    overridesSaveBtn: "保存微调",
   },
   storage: {
     unlockTitle: "解锁本地数据",

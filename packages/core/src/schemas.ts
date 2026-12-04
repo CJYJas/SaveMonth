@@ -7,12 +7,22 @@ export const YearMonthSchema = z
 
 export type YearMonth = z.infer<typeof YearMonthSchema>;
 
+/** Optional per-month budget adjustments keyed by YYYY-MM (integer sen). */
+export const MonthOverrideSchema = z.object({
+  monthlyIncomeSen: z.number().int().nonnegative().optional(),
+  fixedExpensesSen: z.number().int().nonnegative().optional(),
+  safetyBufferSen: z.number().int().nonnegative().optional(),
+});
+
+export type MonthOverride = z.infer<typeof MonthOverrideSchema>;
+
 /** Baseline monthly cash-flow setup; all monetary amounts are integer sen. */
 export const SetupSchema = z.object({
   incomeSen: z.number().int().nonnegative(),
   fixedCostsSen: z.number().int().nonnegative(),
   bufferSen: z.number().int().nonnegative(),
   startMonth: YearMonthSchema,
+  monthlyOverrides: z.record(YearMonthSchema, MonthOverrideSchema).optional(),
 });
 
 export type Setup = z.infer<typeof SetupSchema>;

@@ -2,6 +2,7 @@ import {
   type Purchase,
   roomFromSchedule,
   type Schedule,
+  type Setup,
   type YearMonth,
 } from "@safemonth/core";
 import type {
@@ -20,6 +21,7 @@ import { Button, Card, Mascot, Notice, StatusBadge } from "./ui";
 interface VerdictResultPanelProps {
   baselineSchedule: Schedule;
   simulatedSchedule: Schedule;
+  setup?: Setup | undefined;
   bufferSen?: number | undefined;
   purchase?: Purchase | undefined;
   isPreview?: boolean;
@@ -62,6 +64,7 @@ const STATUS_WORD_KEY: Record<"green" | "amber" | "red", string> = {
 export function VerdictResultPanel({
   baselineSchedule,
   simulatedSchedule,
+  setup,
   bufferSen,
   purchase,
   isPreview = true,
@@ -97,18 +100,19 @@ export function VerdictResultPanel({
     ? clampSentences(advisorExplanation, 2)
     : "";
   const intlLocale = t("common.intlLocale");
+  const roomTarget = setup ?? bufferSen;
   const baseRoomMap =
-    bufferSen !== undefined
+    roomTarget !== undefined
       ? new Map(
-          roomFromSchedule(baselineSchedule, bufferSen).map((r) => [
+          roomFromSchedule(baselineSchedule, roomTarget).map((r) => [
             r.month,
             r,
           ]),
         )
       : null;
   const simRooms =
-    bufferSen !== undefined
-      ? roomFromSchedule(simulatedSchedule, bufferSen)
+    roomTarget !== undefined
+      ? roomFromSchedule(simulatedSchedule, roomTarget)
       : null;
   const simRoomMap = simRooms
     ? new Map(simRooms.map((r) => [r.month, r]))

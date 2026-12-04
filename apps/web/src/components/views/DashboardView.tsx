@@ -250,7 +250,7 @@ export function DashboardView({
 
       <ScheduleView
         schedule={schedule}
-        {...(setup ? { bufferSen: setup.bufferSen } : {})}
+        {...(setup ? { setup, bufferSen: setup.bufferSen } : {})}
         probabilities={probabilities}
         simulating={simulating}
         recoveredMonths={recoveredMonths}

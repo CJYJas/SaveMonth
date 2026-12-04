@@ -2,12 +2,14 @@ export const SLICE_ZERO_READY = true;
 
 export {
   ConstraintSchema,
+  MonthOverrideSchema,
   PlanSchema,
   PurchaseSchema,
   ScheduleInputSchema,
   SetupSchema,
   YearMonthSchema,
   type Constraint,
+  type MonthOverride,
   type Plan,
   type Purchase,
   type ScheduleInput,
@@ -27,8 +29,10 @@ export {
 export {
   buildWindowMonths,
   fromMonthIndex,
+  resolveMonthSetup,
   toMonthIndex,
   type MonthStatus,
+  type ResolvedMonthSetup,
   type Schedule,
   type ScheduleMonth,
 } from "./schedule";
