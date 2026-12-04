@@ -1,0 +1,332 @@
+{
+  "mode": "mock",
+  "runLabel": "MOCK — simulated provider responses (no live LLM calls)",
+  "generatedAt": "2026-11-30T13:55:36.533Z",
+  "datasetSize": 30,
+  "datasetBreakdown": {
+    "synthetic": 30,
+    "real": 0
+  },
+  "agentBenchmarkMode": "mock",
+  "accuracyPerCondition": [
+    {
+      "condition": "clean",
+      "totalFields": 24,
+      "correctFields": 24,
+      "accuracy": 1
+    },
+    {
+      "condition": "blurry",
+      "totalFields": 24,
+      "correctFields": 21,
+      "accuracy": 0.875
+    },
+    {
+      "condition": "cropped",
+      "totalFields": 24,
+      "correctFields": 22,
+      "accuracy": 0.9166666666666666
+    },
+    {
+      "condition": "Malay",
+      "totalFields": 24,
+      "correctFields": 24,
+      "accuracy": 1
+    },
+    {
+      "condition": "mixed",
+      "totalFields": 24,
+      "correctFields": 24,
+      "accuracy": 1
+    }
+  ],
+  "calibration": [
+    {
+      "bucket": "0.00-0.49",
+      "count": 0,
+      "avgConfidence": null,
+      "actualAccuracy": 0
+    },
+    {
+      "bucket": "0.50-0.79",
+      "count": 18,
+      "avgConfidence": 0.6666666666666665,
+      "actualAccuracy": 0.7222222222222222
+    },
+    {
+      "bucket": "0.80-1.00",
+      "count": 102,
+      "avgConfidence": 1,
+      "actualAccuracy": 1
+    }
+  ],
+  "riskCoverage": [
+    {
+      "threshold": 0.5,
+      "coveredCount": 120,
+      "coverage": 1,
+      "accuracy": 0.9583333333333334
+    },
+    {
+      "threshold": 0.67,
+      "coveredCount": 102,
+      "coverage": 0.85,
+      "accuracy": 1
+    },
+    {
+      "threshold": 1,
+      "coveredCount": 102,
+      "coverage": 0.85,
+      "accuracy": 1
+    }
+  ],
+  "verifierRejectionRate": 0.6666666666666666,
+  "verifierCounts": {
+    "proposed": 3,
+    "verified": 1,
+    "rejected": 2
+  },
+  "hallucinationRate": {
+    "validatorsOff": 0.5,
+    "validatorsOn": 0,
+    "casesEvaluated": 4
+  },
+  "ilmuUsage": {
+    "totalCalls": 105,
+    "ilmuCalls": 100,
+    "fallbackCalls": 5,
+    "escalatedCalls": 0,
+    "totalInputTokens": 15380,
+    "totalOutputTokens": 4621,
+    "totalReasoningTokens": 108,
+    "estimatedCostUsd": 0.012442,
+    "pricingAsOfDate": "2026-11-30",
+    "pricingEstimated": true,
+    "fallbackRate": 0.047619047619047616,
+    "escalationRate": 0
+  },
+  "bakeOff": {
+    "mode": "mock",
+    "generatedAt": "2026-11-30T13:55:36.531Z",
+    "ilmuModels": [
+      {
+        "role": "reader",
+        "provider": "ilmu",
+        "model": "ilmu-vision-v1.3",
+        "tier": "primary",
+        "fixturesTotal": 1,
+        "passedCount": 1,
+        "successRate": 1,
+        "avgLatencyMs": 1,
+        "inputTokens": 480,
+        "outputTokens": 135,
+        "reasoningTokens": 0,
+        "estimatedCostUsd": 0.000354,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "agent",
+        "provider": "ilmu",
+        "model": "ilmu-glm-5.3-flash",
+        "tier": "primary",
+        "fixturesTotal": 2,
+        "passedCount": 2,
+        "successRate": 1,
+        "avgLatencyMs": 0,
+        "inputTokens": 660,
+        "outputTokens": 133,
+        "reasoningTokens": 0,
+        "estimatedCostUsd": 0.000179,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "agent",
+        "provider": "ilmu",
+        "model": "ilmu-glm-5.3",
+        "tier": "escalation",
+        "fixturesTotal": 2,
+        "passedCount": 2,
+        "successRate": 1,
+        "avgLatencyMs": 0,
+        "inputTokens": 660,
+        "outputTokens": 133,
+        "reasoningTokens": 72,
+        "estimatedCostUsd": 0.000689,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "constraints",
+        "provider": "ilmu",
+        "model": "ilmu-mini-v3.3",
+        "tier": "primary",
+        "fixturesTotal": 1,
+        "passedCount": 1,
+        "successRate": 1,
+        "avgLatencyMs": 1,
+        "inputTokens": 110,
+        "outputTokens": 55,
+        "reasoningTokens": 0,
+        "estimatedCostUsd": 0.000033,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "constraints",
+        "provider": "ilmu",
+        "model": "ilmu-glm-5.3-flash",
+        "tier": "escalation",
+        "fixturesTotal": 1,
+        "passedCount": 1,
+        "successRate": 1,
+        "avgLatencyMs": 0,
+        "inputTokens": 110,
+        "outputTokens": 55,
+        "reasoningTokens": 0,
+        "estimatedCostUsd": 0.00005,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "fees",
+        "provider": "ilmu",
+        "model": "ilmu-glm-5.3",
+        "tier": "primary",
+        "fixturesTotal": 1,
+        "passedCount": 1,
+        "successRate": 1,
+        "avgLatencyMs": 1,
+        "inputTokens": 130,
+        "outputTokens": 60,
+        "reasoningTokens": 18,
+        "estimatedCostUsd": 0.00021,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "drafter",
+        "provider": "ilmu",
+        "model": "ilmu-glm-5.3-flash",
+        "tier": "primary",
+        "fixturesTotal": 1,
+        "passedCount": 1,
+        "successRate": 1,
+        "avgLatencyMs": 0,
+        "inputTokens": 150,
+        "outputTokens": 40,
+        "reasoningTokens": 0,
+        "estimatedCostUsd": 0.000046,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "drafter",
+        "provider": "ilmu",
+        "model": "ilmu-glm-5.3",
+        "tier": "escalation",
+        "fixturesTotal": 1,
+        "passedCount": 1,
+        "successRate": 1,
+        "avgLatencyMs": 0,
+        "inputTokens": 150,
+        "outputTokens": 40,
+        "reasoningTokens": 18,
+        "estimatedCostUsd": 0.000178,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      }
+    ],
+    "fallbackModels": [
+      {
+        "role": "agent",
+        "provider": "openrouter",
+        "model": "openrouter/free",
+        "tier": "fallback",
+        "fixturesTotal": 2,
+        "passedCount": 2,
+        "successRate": 1,
+        "avgLatencyMs": 0.5,
+        "inputTokens": 660,
+        "outputTokens": 133,
+        "reasoningTokens": 0,
+        "estimatedCostUsd": 0.000847,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "constraints",
+        "provider": "openrouter",
+        "model": "openrouter/free",
+        "tier": "fallback",
+        "fixturesTotal": 1,
+        "passedCount": 1,
+        "successRate": 1,
+        "avgLatencyMs": 0,
+        "inputTokens": 110,
+        "outputTokens": 55,
+        "reasoningTokens": 0,
+        "estimatedCostUsd": 0.00022,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "fees",
+        "provider": "openrouter",
+        "model": "openrouter/free",
+        "tier": "fallback",
+        "fixturesTotal": 1,
+        "passedCount": 1,
+        "successRate": 1,
+        "avgLatencyMs": 0,
+        "inputTokens": 130,
+        "outputTokens": 60,
+        "reasoningTokens": 0,
+        "estimatedCostUsd": 0.000248,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      },
+      {
+        "role": "drafter",
+        "provider": "openrouter",
+        "model": "openrouter/free",
+        "tier": "fallback",
+        "fixturesTotal": 1,
+        "passedCount": 1,
+        "successRate": 1,
+        "avgLatencyMs": 0,
+        "inputTokens": 150,
+        "outputTokens": 40,
+        "reasoningTokens": 0,
+        "estimatedCostUsd": 0.000216,
+        "pricingAsOfDate": "2026-11-30",
+        "pricingEstimated": true,
+        "escalatedCount": 0,
+        "escalationRate": 0
+      }
+    ]
+  }
+}
