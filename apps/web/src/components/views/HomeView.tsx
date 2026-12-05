@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   buildBriefing,
   buildSchedule,
@@ -49,11 +49,15 @@ import {
   createSampleRouting,
   SAMPLE_SCREENSHOT_ITEMS,
 } from "../../sample/sampleFlow";
+import { currentCalendarMonth, deriveSetupStatus } from "../../setupStatus";
+import type { HomeDraftState } from "../../storage/draftStore";
 import { BatchPlanCards } from "../BatchPlanCards";
 import { BriefingCard } from "../BriefingCard";
 import { ConfirmPlanCard } from "../ConfirmPlanCard";
 import { HardshipLetterCard } from "../FeesAndDrafterPanel";
+import { InlineBasicsCard } from "../InlineBasicsCard";
 import { MultiScreenshotCards } from "../MultiScreenshotCards";
+import { PageHelpButton } from "../PageHelpButton";
 import { nextPlanId } from "../PlanForm";
 import { VerdictResultPanel } from "../VerdictResultPanel";
 import { VoiceInputButton, type VoiceInputStage } from "../VoiceInputButton";
@@ -78,6 +82,9 @@ export interface HomeViewProps {
   briefingDismissed?: boolean;
   onDismissBriefing?: () => void;
   onLoadSampleFixture?: () => void;
+  checklist?: ReactNode;
+  initialDraft?: HomeDraftState | undefined;
+  onDraftChange?: ((draft: HomeDraftState) => void) | undefined;
   onTranscribeAudio?: (audio: Blob) => Promise<{
     text: string;
     provenance?: CompletionProvenance;
@@ -280,6 +287,9 @@ export function HomeView({
   briefingDismissed: controlledDismissed,
   onDismissBriefing,
   onLoadSampleFixture,
+  checklist,
+  initialDraft,
+  onDraftChange,
   onTranscribeAudio,
 }: HomeViewProps) {
   const t = useT(tProp);
@@ -295,7 +305,7 @@ export function HomeView({
   const [budgetError, setBudgetError] = useState<string | null>(null);
 
   // Unified input state
-  const [inputText, setInputText] = useState("");
+  const [inputText, setInputText] = useState(initialDraft?.inputText ?? "");
   const [queuedImages, setQueuedImages] = useState<ScreenshotInputItem[]>([]);
   const [queuedTruncatedCount, setQueuedTruncatedCount] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -304,23 +314,57 @@ export function HomeView({
   const [inputError, setInputError] = useState<string | null>(null);
 
   // Parsed intent, voice batch, & multi-screenshot draft state
-  const [intent, setIntent] = useState<ParsedIntent | null>(null);
-  const [batchPlans, setBatchPlans] = useState<ParsedIntent[]>([]);
-  const [batchTruncatedCount, setBatchTruncatedCount] = useState(0);
+  const [intent, setIntent] = useState<ParsedIntent | null>(
+    initialDraft?.intent ?? null,
+  );
+  const [batchPlans, setBatchPlans] = useState<ParsedIntent[]>(
+    initialDraft?.batchPlans ?? [],
+  );
+  const [batchTruncatedCount, setBatchTruncatedCount] = useState(
+    initialDraft?.batchTruncatedCount ?? 0,
+  );
   const [batchProvenance, setBatchProvenance] = useState<
     CompletionProvenance | undefined
   >(undefined);
   const [screenshotBatchItems, setScreenshotBatchItems] = useState<
     BatchScreenshotItem[]
-  >([]);
-  const [screenshotTruncatedCount, setScreenshotTruncatedCount] = useState(0);
+  >(initialDraft?.screenshotBatchItems ?? []);
+  const [screenshotTruncatedCount, setScreenshotTruncatedCount] = useState(
+    initialDraft?.screenshotTruncatedCount ?? 0,
+  );
   const [separatedPurchaseNotice, setSeparatedPurchaseNotice] = useState<
     string | null
-  >(null);
+  >(initialDraft?.separatedPurchaseNotice ?? null);
   const [asrProvenance, setAsrProvenance] = useState<
     CompletionProvenance | undefined
   >(undefined);
-  const [customChipAnswer, setCustomChipAnswer] = useState("");
+  const [customChipAnswer, setCustomChipAnswer] = useState(
+    initialDraft?.customChipAnswer ?? "",
+  );
+
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+  useEffect(() => {
+    onDraftChangeRef.current?.({
+      inputText,
+      intent,
+      batchPlans,
+      batchTruncatedCount,
+      screenshotBatchItems,
+      screenshotTruncatedCount,
+      separatedPurchaseNotice,
+      customChipAnswer,
+    });
+  }, [
+    inputText,
+    intent,
+    batchPlans,
+    batchTruncatedCount,
+    screenshotBatchItems,
+    screenshotTruncatedCount,
+    separatedPurchaseNotice,
+    customChipAnswer,
+  ]);
   const [confirmedSavedNotice, setConfirmedSavedNotice] = useState<string | null>(
     null,
   );
@@ -347,9 +391,11 @@ export function HomeView({
   } | null>(null);
   const intentInputRef = useRef<HTMLInputElement | null>(null);
 
+  const setupStatus = deriveSetupStatus(setup);
+  const effectiveSetupOrNull = setupStatus === "complete" ? setup : null;
   const briefing = useMemo(
-    () => (setup ? buildBriefing(setup, plans) : null),
-    [setup, plans],
+    () => (effectiveSetupOrNull ? buildBriefing(effectiveSetupOrNull, plans) : null),
+    [effectiveSetupOrNull, plans],
   );
 
   const plansSignature = useMemo(
@@ -708,7 +754,7 @@ export function HomeView({
   }
 
   const previewPurchase = intent ? intentToPurchase(intent) : null;
-  const activeSetup = setup;
+  const activeSetup = effectiveSetupOrNull;
   const batchPreviewPlans = useMemo(
     () => plansToPreviewPlans(batchPlans, "batch-preview"),
     [batchPlans],
@@ -799,9 +845,20 @@ export function HomeView({
           )
         : null;
 
+  const pendingDraftCount =
+    batchPlans.length + screenshotBatchItems.length;
+  const pendingDraftSummary =
+    pendingDraftCount > 0
+      ? t("firstRun.pendingBatchReady", [pendingDraftCount])
+      : intent
+        ? t("firstRun.pendingDraftReady", [intent.fields.name.value ?? ""])
+        : plans.length > 0
+          ? t("firstRun.pendingBatchReady", [plans.length])
+          : null;
+
   return (
     <div className="space-y-5">
-      {/* Header row with Missed a payment? secondary entry */}
+      {/* Header row with Missed a payment? secondary entry & ? help popover */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-2xl">
@@ -811,14 +868,19 @@ export function HomeView({
             {t("home.subtitle")}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOpenBehind}
-          className="min-h-[36px] rounded-lg px-2 py-1 text-xs font-semibold text-[var(--accent-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-        >
-          {t("home.missedPaymentLink")}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenBehind}
+            className="min-h-[36px] rounded-lg px-2 py-1 text-xs font-semibold text-[var(--accent-primary)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          >
+            {t("home.missedPaymentLink")}
+          </button>
+          <PageHelpButton page="home" />
+        </div>
       </div>
+
+      {checklist}
 
       {/* Stage 1 Proactive Briefing (dismissible for session; recomputed on plan changes) */}
       {briefing && !briefingDismissed && (
@@ -862,7 +924,11 @@ export function HomeView({
                 {t("home.bufferLabel")}{" "}
               </span>
               <strong className="sm-num text-[var(--sm-ink)]">
-                {setup ? formatSenToRM(setup.bufferSen) : t("common.notSet")}
+                {activeSetup
+                  ? activeSetup.bufferSen === 0
+                    ? `${t("firstRun.noCushionLabel")} (${formatSenToRM(0)})`
+                    : formatSenToRM(activeSetup.bufferSen)
+                  : t("common.notSet")}
               </strong>
             </span>
             {setup && (
@@ -1280,7 +1346,7 @@ export function HomeView({
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         {/* Live 12-Month Verdict & Changed-Ranges Diff */}
         <div className="order-1 space-y-4 lg:order-2 lg:col-span-7">
-          {baselineSchedule && livePreviewSchedule ? (
+          {activeSetup && baselineSchedule && livePreviewSchedule ? (
             <VerdictResultPanel
               baselineSchedule={
                 homeAppliedFix ? homeAppliedFix.previousSchedule : baselineSchedule
@@ -1336,43 +1402,50 @@ export function HomeView({
               ]}
             />
           ) : (
-            <Card radius="xl" className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
-                  {t("common.previewBadge")}
-                </span>
-              </div>
-              <p className="text-base font-bold text-[var(--sm-ink)]">
-                {buildBaselineVerdict(null, false, t)}
-              </p>
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] px-4 py-3 text-xs text-[var(--sm-ink-muted)]">
-                <span>{t("home.setBudgetBanner")}</span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  compact
-                  onClick={openBudgetEditor}
-                >
-                  {t("home.setBudgetBtn")}
-                </Button>
-              </div>
-              <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
-                <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
-                  {t("home.seeMonthByMonth")}
-                </summary>
-                <p className="mt-2 text-[var(--sm-ink-muted)]">
-                  {t("home.waitingSetup")}
+            <div className="space-y-4">
+              <InlineBasicsCard
+                onApplySetup={onApplySetup}
+                pendingSummary={pendingDraftSummary}
+                initialStartMonth={setup?.startMonth ?? currentCalendarMonth()}
+              />
+              <Card radius="xl" className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border border-[var(--sm-amber-border)] bg-[var(--sm-amber-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--sm-amber-ink)]">
+                    {t("common.previewBadge")}
+                  </span>
+                </div>
+                <p className="text-base font-bold text-[var(--sm-ink)]">
+                  {buildBaselineVerdict(null, false, t)}
                 </p>
-              </details>
-              <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
-                <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
-                  {t("verdict.howThisWasChecked")}
-                </summary>
-                <p className="mt-2 text-[var(--sm-ink-muted)]">
-                  {t("home.allCoreNote")}
-                </p>
-              </details>
-            </Card>
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] px-4 py-3 text-xs text-[var(--sm-ink-muted)]">
+                  <span>{t("home.setBudgetBanner")}</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    compact
+                    onClick={openBudgetEditor}
+                  >
+                    {t("home.setBudgetBtn")}
+                  </Button>
+                </div>
+                <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
+                  <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
+                    {t("home.seeMonthByMonth")}
+                  </summary>
+                  <p className="mt-2 text-[var(--sm-ink-muted)]">
+                    {t("home.waitingSetup")}
+                  </p>
+                </details>
+                <details className="rounded-xl border border-[var(--sm-border)] bg-[var(--sm-surface-soft)] px-3 py-2 text-xs">
+                  <summary className="cursor-pointer rounded-lg py-0.5 font-semibold text-[var(--sm-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
+                    {t("verdict.howThisWasChecked")}
+                  </summary>
+                  <p className="mt-2 text-[var(--sm-ink-muted)]">
+                    {t("home.allCoreNote")}
+                  </p>
+                </details>
+              </Card>
+            </div>
           )}
           <div className="flex justify-end px-1">
             <button

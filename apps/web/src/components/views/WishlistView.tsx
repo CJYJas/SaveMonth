@@ -28,6 +28,8 @@ import { formatMonthName, formatMonthYear, formatSenInput, formatSenToRM } from 
 import { I18nProvider, type Translator, useT } from "../../i18n";
 import type { OutputLanguage } from "@safemonth/ai";
 import { computeScheduleDiff } from "../../scheduleDiff";
+import { deriveSetupStatus } from "../../setupStatus";
+import type { WishlistDraftState } from "../../storage/draftStore";
 import { buildPlansFromScheduledWishlist } from "../../wishlistRealize";
 import {
   createSampleRouting,
@@ -40,6 +42,8 @@ import type {
   WishlistWorkerRequest,
   WishlistWorkerResponse,
 } from "../../workers/wishlist.worker";
+import { InlineBasicsCard } from "../InlineBasicsCard";
+import { PageHelpButton } from "../PageHelpButton";
 import { ScheduleView } from "../ScheduleView";
 import { VoiceInputButton } from "../VoiceInputButton";
 import { Button, Card, Mascot, Notice, StatusBadge } from "../ui";
@@ -68,9 +72,12 @@ export interface WishlistViewProps {
   initialParserProvenance?: CompletionProvenance | undefined;
   t?: Translator | undefined;
   onOpenSettings?: (() => void) | undefined;
+  onApplySetup?: ((setup: Setup) => void) | undefined;
   onCommitPlans?:
     | ((nextPlans: Plan[]) => Promise<CommitPlansResult> | CommitPlansResult)
     | undefined;
+  initialDraft?: WishlistDraftState | undefined;
+  onDraftChange?: ((draft: WishlistDraftState) => void) | undefined;
   onTranscribeAudio?:
     | ((audio: Blob) => Promise<{
         text: string;
@@ -259,13 +266,18 @@ export function WishlistView({
   initialParserProvenance,
   t: tProp,
   onOpenSettings,
+  onApplySetup,
   onCommitPlans,
+  initialDraft,
+  onDraftChange,
   onTranscribeAudio,
 }: WishlistViewProps) {
   const t = useT(tProp);
   const intlLocale = t("common.intlLocale");
+  const setupStatus = deriveSetupStatus(setup);
+  const activeSetup = setupStatus === "complete" ? setup : null;
 
-  const [inputText, setInputText] = useState("");
+  const [inputText, setInputText] = useState(initialDraft?.inputText ?? "");
   const [parseBusy, setParseBusy] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [notUnderstood, setNotUnderstood] = useState<string[]>([]);
@@ -277,14 +289,32 @@ export function WishlistView({
   >(undefined);
 
   const [cards, setCards] = useState<WishlistDraftCard[]>(() =>
-    initialItems ? initialItems.map((it, idx) => itemToDraftCard(it, idx)) : [],
+    initialItems
+      ? initialItems.map((it, idx) => itemToDraftCard(it, idx))
+      : initialDraft?.cards ?? [],
   );
   const [safetyLevel, setSafetyLevel] = useState<"no_red" | "stay_green">(
-    "no_red",
+    initialDraft?.safetyLevel ?? "no_red",
   );
-  const [constraintInput, setConstraintInput] = useState("");
+  const [constraintInput, setConstraintInput] = useState(
+    initialDraft?.constraintInput ?? "",
+  );
   const [constraintBusy, setConstraintBusy] = useState(false);
-  const [constraints, setConstraints] = useState<Constraint[]>([]);
+  const [constraints, setConstraints] = useState<Constraint[]>(
+    initialDraft?.constraints ?? [],
+  );
+
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+  useEffect(() => {
+    onDraftChangeRef.current?.({
+      inputText,
+      cards,
+      safetyLevel,
+      constraintInput,
+      constraints,
+    });
+  }, [inputText, cards, safetyLevel, constraintInput, constraints]);
   const [constraintNotUnderstood, setConstraintNotUnderstood] = useState<
     string[]
   >([]);
@@ -681,19 +711,32 @@ export function WishlistView({
               {t("wishlist.subtitle")}
             </p>
           </div>
-          {!setup && onOpenSettings && (
-            <Button
-              type="button"
-              variant="secondary"
-              compact
-              onClick={onOpenSettings}
-            >
-              {t("dashboard.openBudgetSetup")}
-            </Button>
-          )}
+          <div className="flex items-center gap-2">
+            {!activeSetup && onOpenSettings && (
+              <Button
+                type="button"
+                variant="secondary"
+                compact
+                onClick={onOpenSettings}
+              >
+                {t("dashboard.openBudgetSetup")}
+              </Button>
+            )}
+            <PageHelpButton page="wishlist" />
+          </div>
         </div>
 
-        {!setup && <Notice tone="warning">{t("wishlist.errSetupRequired")}</Notice>}
+        {!activeSetup && (
+          <InlineBasicsCard
+            onApplySetup={onApplySetup ?? (() => {})}
+            initialStartMonth={setup?.startMonth}
+            pendingSummary={
+              cards.length > 0
+                ? t("firstRun.pendingWishlistReady", [cards.length])
+                : t("wishlist.errSetupRequired")
+            }
+          />
+        )}
 
         <form
           aria-busy={parseBusy}

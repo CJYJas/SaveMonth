@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Plan, Setup } from "@safemonth/core";
 import {
   answerReaderQuestion,
@@ -14,6 +14,7 @@ import {
 } from "@safemonth/ai";
 import type { AppMode } from "../auth/AuthControls";
 import { createTranslator, type Translator, useT } from "../i18n";
+import type { PlanImportDraftState } from "../storage/draftStore";
 import {
   createSampleRouting,
   SAMPLE_PLAN_A_TEXT,
@@ -42,6 +43,8 @@ interface PlanImportPanelProps {
   onPlanConfirmed: (plan: Plan) => void;
   onOpenManualForm: (reason: string) => void;
   onPrefillManualForm?: (draft: PlanDraft, notice: string) => void;
+  initialDraft?: PlanImportDraftState | undefined;
+  onDraftChange?: ((draft: PlanImportDraftState) => void) | undefined;
   onTranscribeAudio?: (audio: Blob) => Promise<{
     text: string;
     provenance?: CompletionProvenance;
@@ -139,13 +142,33 @@ export function PlanImportPanel({
   onPlanConfirmed,
   onOpenManualForm,
   onPrefillManualForm,
+  initialDraft,
+  onDraftChange,
   onTranscribeAudio,
 }: PlanImportPanelProps) {
   const t = useT();
-  const [pastedText, setPastedText] = useState("");
+  const [pastedText, setPastedText] = useState(initialDraft?.pastedText ?? "");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [answerText, setAnswerText] = useState("");
-  const [phase, setPhase] = useState<ImportPhase>({ stage: "idle" });
+  const [answerText, setAnswerText] = useState(initialDraft?.answerText ?? "");
+  const [phase, setPhase] = useState<ImportPhase>(
+    () => initialDraft?.phase ?? { stage: "idle" },
+  );
+
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+  useEffect(() => {
+    const persistPhase =
+      phase.stage === "question"
+        ? { stage: "question" as const, question: phase.question, session: phase.session }
+        : phase.stage === "confirm"
+          ? { stage: "confirm" as const, draft: phase.draft }
+          : undefined;
+    onDraftChangeRef.current?.({
+      pastedText,
+      answerText,
+      ...(persistPhase ? { phase: persistPhase } : {}),
+    });
+  }, [pastedText, answerText, phase]);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Constraint,
   type InterestByTermSen,
@@ -18,6 +18,7 @@ import {
 import type { AppMode } from "../auth/AuthControls";
 import { formatSenToRM } from "../format";
 import { type Translator, useT } from "../i18n";
+import type { SolverDraftState } from "../storage/draftStore";
 import { createSampleRouting } from "../sample/sampleFlow";
 import { ProvenanceBadge } from "./ProvenanceBadge";
 import { Button, Card, Notice } from "./ui";
@@ -33,6 +34,8 @@ interface ConstraintSolverPanelProps {
   initialResult?: SolveResult | null;
   initialProvenance?: CompletionProvenance;
   onPreviewOption: (option: { schedule: Schedule; purchase: Purchase }) => void;
+  initialDraft?: SolverDraftState | undefined;
+  onDraftChange?: ((draft: SolverDraftState) => void) | undefined;
   onTranscribeAudio?: (audio: Blob) => Promise<{
     text: string;
     provenance?: CompletionProvenance;
@@ -71,19 +74,52 @@ export function ConstraintSolverPanel({
   initialResult = null,
   initialProvenance,
   onPreviewOption,
+  initialDraft,
+  onDraftChange,
   onTranscribeAudio,
 }: ConstraintSolverPanelProps) {
   const t = useT();
-  const [purchaseName, setPurchaseName] = useState("Laptop");
-  const [purchaseAmount, setPurchaseAmount] = useState("RM3,000");
-  const [interest3, setInterest3] = useState("");
-  const [interest6, setInterest6] = useState("");
-  const [interest12, setInterest12] = useState("");
-  const [constraintInput, setConstraintInput] = useState("");
-  const [constraints, setConstraints] =
-    useState<Constraint[]>(initialConstraints);
-  const [notUnderstood, setNotUnderstood] =
-    useState<string[]>(initialNotUnderstood);
+  const [purchaseName, setPurchaseName] = useState(
+    initialDraft?.purchaseName ?? "Laptop",
+  );
+  const [purchaseAmount, setPurchaseAmount] = useState(
+    initialDraft?.purchaseAmount ?? "RM3,000",
+  );
+  const [interest3, setInterest3] = useState(initialDraft?.interest3 ?? "");
+  const [interest6, setInterest6] = useState(initialDraft?.interest6 ?? "");
+  const [interest12, setInterest12] = useState(initialDraft?.interest12 ?? "");
+  const [constraintInput, setConstraintInput] = useState(
+    initialDraft?.constraintInput ?? "",
+  );
+  const [constraints, setConstraints] = useState<Constraint[]>(
+    initialDraft?.constraints ?? initialConstraints,
+  );
+  const [notUnderstood, setNotUnderstood] = useState<string[]>(
+    initialDraft?.notUnderstood ?? initialNotUnderstood,
+  );
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+  useEffect(() => {
+    onDraftChangeRef.current?.({
+      purchaseName,
+      purchaseAmount,
+      interest3,
+      interest6,
+      interest12,
+      constraintInput,
+      constraints,
+      notUnderstood,
+    });
+  }, [
+    purchaseName,
+    purchaseAmount,
+    interest3,
+    interest6,
+    interest12,
+    constraintInput,
+    constraints,
+    notUnderstood,
+  ]);
   const [result, setResult] = useState<SolveResult | null>(initialResult);
   const [parseProvenance, setParseProvenance] = useState<
     CompletionProvenance | undefined

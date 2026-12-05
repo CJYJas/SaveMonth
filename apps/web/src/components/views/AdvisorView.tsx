@@ -9,7 +9,11 @@ import type {
 import type { AppMode } from "../../auth/AuthControls";
 import type { CommitPlansResult } from "../../fixApply";
 import { useT } from "../../i18n";
+import { deriveSetupStatus } from "../../setupStatus";
+import type { SolverDraftState, WhatIfDraftState } from "../../storage/draftStore";
 import { ConstraintSolverPanel } from "../ConstraintSolverPanel";
+import { InlineBasicsCard } from "../InlineBasicsCard";
+import { PageHelpButton } from "../PageHelpButton";
 import { WhatIfPanel } from "../WhatIfPanel";
 import { Button, Notice } from "../ui";
 
@@ -33,6 +37,11 @@ interface AdvisorViewProps {
   onClearResult: () => void;
   onPreviewOption: (option: { schedule: Schedule; purchase: Purchase }) => void;
   onOpenOverview: () => void;
+  onApplySetup?: ((setup: Setup) => void) | undefined;
+  initialWhatIfDraft?: WhatIfDraftState | undefined;
+  onWhatIfDraftChange?: ((draft: WhatIfDraftState) => void) | undefined;
+  initialSolverDraft?: SolverDraftState | undefined;
+  onSolverDraftChange?: ((draft: SolverDraftState) => void) | undefined;
   onTranscribeAudio?: (audio: Blob) => Promise<{
     text: string;
     provenance?: CompletionProvenance;
@@ -60,11 +69,37 @@ export function AdvisorView({
   onClearResult,
   onPreviewOption,
   onOpenOverview,
+  onApplySetup,
+  initialWhatIfDraft,
+  onWhatIfDraftChange,
+  initialSolverDraft,
+  onSolverDraftChange,
   onTranscribeAudio,
 }: AdvisorViewProps) {
   const t = useT();
+  const setupStatus = deriveSetupStatus(setup);
+  const activeSetup = setupStatus === "complete" ? setup : null;
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-2xl">
+            {t("nav.advisor")}
+          </h1>
+          <p className="mt-0.5 text-xs text-[var(--sm-ink-muted)] sm:text-sm">
+            {t("firstRun.advisorEmptyDesc")}
+          </p>
+        </div>
+        <PageHelpButton page="advisor" />
+      </div>
+
+      {setupStatus === "missing" && (
+        <InlineBasicsCard
+          onApplySetup={onApplySetup ?? (() => {})}
+          initialStartMonth={setup?.startMonth}
+        />
+      )}
+
       {hasPreviewApplied && (
         <Notice tone="success">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -86,7 +121,7 @@ export function AdvisorView({
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <div className="lg:col-span-6">
           <WhatIfPanel
-            setup={setup}
+            setup={activeSetup}
             plans={plans}
             routing={routing}
             mode={mode}
@@ -102,17 +137,21 @@ export function AdvisorView({
             {...(onCommitPlans ? { onCommitPlans } : {})}
             {...(onUndoFixApplied ? { onUndoFixApplied } : {})}
             onClearResult={onClearResult}
+            initialDraft={initialWhatIfDraft}
+            onDraftChange={onWhatIfDraftChange}
             {...(onTranscribeAudio ? { onTranscribeAudio } : {})}
           />
         </div>
 
         <div className="lg:col-span-6">
           <ConstraintSolverPanel
-            setup={setup}
+            setup={activeSetup}
             plans={plans}
             routing={routing}
             mode={mode}
             onPreviewOption={onPreviewOption}
+            initialDraft={initialSolverDraft}
+            onDraftChange={onSolverDraftChange}
             {...(onTranscribeAudio ? { onTranscribeAudio } : {})}
           />
         </div>

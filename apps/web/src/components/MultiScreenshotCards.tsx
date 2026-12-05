@@ -292,11 +292,20 @@ export function MultiScreenshotCards({
             >
               <div className="space-y-2">
                 <div className="flex items-start gap-2.5">
-                  <img
-                    src={item.imageUrl}
-                    alt={item.label}
-                    className="h-14 w-14 shrink-0 rounded-lg border border-[var(--sm-border)] object-cover"
-                  />
+                  {item.imageUrl ? (
+                    <img
+                      src={item.imageUrl}
+                      alt={item.label}
+                      className="h-14 w-14 shrink-0 rounded-lg border border-[var(--sm-border)] object-cover"
+                    />
+                  ) : (
+                    <div
+                      aria-hidden="true"
+                      className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-[var(--sm-border)] bg-[var(--sm-surface-soft)] text-lg text-[var(--sm-ink-muted)]"
+                    >
+                      📄
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-1">
                       <span className="min-w-0 truncate text-xs font-bold text-[var(--sm-ink)]">

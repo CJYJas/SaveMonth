@@ -7,7 +7,9 @@ import type {
 } from "@safemonth/ai";
 import type { AppMode } from "../../auth/AuthControls";
 import { useT } from "../../i18n";
+import type { PlanImportDraftState } from "../../storage/draftStore";
 import { FeeCheckerCard } from "../FeesAndDrafterPanel";
+import { PageHelpButton } from "../PageHelpButton";
 import { PlanForm, type PlanFormPrefill } from "../PlanForm";
 import { PlanImportPanel } from "../PlanImportPanel";
 import { Button, Notice } from "../ui";
@@ -24,6 +26,8 @@ interface PlansViewProps {
   onOpenManualForm: (reason: string) => void;
   onAddPlan: (plan: Plan) => void;
   onRemovePlan: (id: string) => void;
+  initialDraft?: PlanImportDraftState | undefined;
+  onDraftChange?: ((draft: PlanImportDraftState) => void) | undefined;
   onTranscribeAudio?: (audio: Blob) => Promise<{
     text: string;
     provenance?: CompletionProvenance;
@@ -43,6 +47,8 @@ export function PlansView({
   onOpenManualForm,
   onAddPlan,
   onRemovePlan,
+  initialDraft,
+  onDraftChange,
   onTranscribeAudio,
 }: PlansViewProps) {
   const t = useT();
@@ -59,6 +65,18 @@ export function PlansView({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-2xl">
+            {t("nav.plans")}
+          </h1>
+          <p className="mt-0.5 text-xs text-[var(--sm-ink-muted)] sm:text-sm">
+            {t("firstRun.plansEmptyDesc")}
+          </p>
+        </div>
+        <PageHelpButton page="plans" />
+      </div>
+
       {manualNotice && <Notice tone="warning">{manualNotice}</Notice>}
 
       <div
@@ -109,6 +127,8 @@ export function PlansView({
               setMobileSection("active");
             }}
             onPrefillManualForm={handlePrefillManualForm}
+            initialDraft={initialDraft}
+            onDraftChange={onDraftChange}
             {...(onTranscribeAudio ? { onTranscribeAudio } : {})}
           />
         </div>

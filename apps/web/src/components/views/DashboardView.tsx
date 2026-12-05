@@ -1,80 +1,82 @@
+import type { ReactNode } from "react";
 import type { Schedule, Setup, YearMonth } from "@safemonth/core";
 import type { AppMode } from "../../auth/AuthControls";
 import { formatSenToRM } from "../../format";
 import { useT } from "../../i18n";
+import { deriveSetupStatus } from "../../setupStatus";
+import { InlineBasicsCard } from "../InlineBasicsCard";
+import { PageHelpButton } from "../PageHelpButton";
 import { ScheduleView } from "../ScheduleView";
 import { Button, Card, Mascot, Notice, StatusBadge } from "../ui";
 
 interface DashboardViewProps {
   setup?: Setup | null | undefined;
+  plansCount?: number | undefined;
   schedule: Schedule | null;
   probabilities: Readonly<Record<YearMonth, number>> | null;
   simulating: boolean;
   recoveredMonths: ReadonlySet<YearMonth>;
   hasPreviewActive: boolean;
   mode: AppMode;
+  checklist?: ReactNode;
   onResetPreview: () => void;
   onFixItMonth: (month: YearMonth) => void;
   onOpenSettings: () => void;
   onOpenPlans: () => void;
   onLoadSampleFixture: () => void;
+  onApplySetup?: ((setup: Setup) => void) | undefined;
 }
 
 /** Overview tab: top KPI summary row + 12-month responsive cash-flow grid. */
 export function DashboardView({
   setup = null,
+  plansCount = 0,
   schedule,
   probabilities,
   simulating,
   recoveredMonths,
   hasPreviewActive,
   mode,
+  checklist,
   onResetPreview,
   onFixItMonth,
   onOpenSettings,
   onOpenPlans,
   onLoadSampleFixture,
+  onApplySetup,
 }: DashboardViewProps) {
   const t = useT();
+  const setupStatus = setup !== null ? deriveSetupStatus(setup) : null;
+  const showMissingSetup = !schedule || setupStatus === "missing";
 
-  if (!schedule) {
+  if (showMissingSetup) {
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Card padding="sm" className="space-y-1">
-            <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-              {t("dashboard.safeMonths")}
-            </span>
-            <p className="sm-num text-2xl font-extrabold text-[var(--sm-ink)]">
-              {t("dashboard.emptyRatio")}
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-2xl">
+              {t("firstRun.overviewEmptyTitle")}
+            </h1>
+            <p className="mt-0.5 text-xs text-[var(--sm-ink-muted)] sm:text-sm">
+              {t("firstRun.overviewEmptyDesc")}
             </p>
-            <p className="text-xs text-[var(--sm-ink-subtle)]">
-              {t("dashboard.waitingSetup")}
-            </p>
-          </Card>
-          <Card padding="sm" className="space-y-1">
-            <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-              {t("dashboard.totalCommitments")}
-            </span>
-            <p className="sm-num text-2xl font-extrabold text-[var(--sm-ink)]">
-              {formatSenToRM(0)}
-            </p>
-            <p className="text-xs text-[var(--sm-ink-subtle)]">
-              {t("dashboard.noActiveOutlook")}
-            </p>
-          </Card>
-          <Card padding="sm" className="space-y-1">
-            <span className="text-xs font-semibold text-[var(--sm-ink-muted)]">
-              {t("dashboard.nextShortfall")}
-            </span>
-            <p className="text-xl font-bold text-[var(--sm-ink)]">
-              {t("dashboard.notSetYet")}
-            </p>
-            <p className="text-xs text-[var(--sm-ink-subtle)]">
-              {t("dashboard.configureSetupFirst")}
-            </p>
-          </Card>
+          </div>
+          <PageHelpButton page="overview" />
         </div>
+
+        {checklist}
+
+        {onApplySetup && (
+          <InlineBasicsCard
+            onApplySetup={onApplySetup}
+            initialStartMonth={setup?.startMonth}
+            pendingSummary={
+              plansCount > 0
+                ? t("firstRun.pendingBatchReady", [plansCount])
+                : undefined
+            }
+          />
+        )}
 
         <Card tone="soft" radius="xl" className="border-dashed text-center">
           <div className="mx-auto flex max-w-md flex-col items-center gap-3 py-4">
@@ -132,6 +134,20 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-2xl">
+            {t("firstRun.overviewEmptyTitle")}
+          </h1>
+          <p className="mt-0.5 text-xs text-[var(--sm-ink-muted)] sm:text-sm">
+            {t("firstRun.overviewEmptyDesc")}
+          </p>
+        </div>
+        <PageHelpButton page="overview" />
+      </div>
+
+      {checklist}
+
       {hasPreviewActive && (
         <Notice tone="privacy">
           <div className="flex flex-wrap items-center justify-between gap-2">

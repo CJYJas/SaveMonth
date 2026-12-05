@@ -878,4 +878,110 @@ export const ms: StringsTable = {
     addPlansSaveFailed:
       "Tidak dapat menyimpan pelan pada peranti ini. Tiada apa ditambah.",
   },
+  firstRun: {
+    basicsCardTitle: "Satu langkah pantas: beritahu asas bulanan anda",
+    basicsCardSubtitle:
+      "Kami perlukan pendapatan bersih bulanan dan kos tetap untuk mengira ruang tunai sebenar dalam sen integer. Biarkan penampan kosong untuk RM 0 (Tiada penampan).",
+    incomeExamplePlaceholder: "cth. RM 4,000",
+    fixedExamplePlaceholder: "cth. RM 2,500",
+    bufferOptionalLabel: "Penampan Keselamatan (RM, pilihan)",
+    bufferExamplePlaceholder: "cth. RM 300 (atau kosong untuk RM 0)",
+    incomeHelp: "Gaji bersih bulanan",
+    fixedHelp: "Sewa, bil, barang dapur, minyak",
+    bufferHelp: "Biarkan kosong untuk Tiada penampan (RM 0)",
+    noCushionLabel: "Tiada penampan",
+    saveBasicsBtn: "Simpan asas & papar keputusan",
+    errIncomeRequired: "Masukkan pendapatan bulanan melebihi RM 0.",
+    errFixedRequired: "Masukkan kos tetap bulanan (RM 0 atau ke atas).",
+    errBufferInvalid: "Masukkan jumlah penampan bukan negatif atau biarkan kosong.",
+    errMonthInvalid: "Masukkan bulan mula format YYYY-MM (cth. 2026-12).",
+    pendingBatchReady: (n) =>
+      `Kami ada ${n} pelan sedia untuk disemak. Masukkan asas bulanan anda untuk lihat tahun anda.`,
+    pendingDraftReady: (name) =>
+      `Draf${name ? ` (${name})` : ""} anda sedia. Masukkan asas bulanan untuk lihat tahun anda.`,
+    pendingWishlistReady: (n) =>
+      `Kami ada ${n} item senarai hajat sedia. Masukkan asas bulanan anda untuk merancangnya.`,
+    checklistTitle: "Mula di sini",
+    checklistProgress: (done, total) => `${done} daripada ${total}`,
+    stepBasicsLabel: "Asas anda",
+    stepBasicsCta: "Masukkan asas anda",
+    stepPlansLabel: "Tambah pelan anda",
+    stepPlansCta: "Tambah pelan anda",
+    stepOverviewLabel: "Lihat tahun anda",
+    stepOverviewCta: "Lihat tahun anda",
+    stepDoneBadge: "Selesai",
+    reopenChecklistBtn: "Papar Senarai Semak Permulaan",
+    welcomeTitle: "Selamat datang ke SafeMonth",
+    welcomeLine1:
+      "SafeMonth menyemak pelan BNPL dan ansuran mengikut aliran tunai 12 bulan sebenar anda — semuanya kekal pada peranti anda.",
+    welcomeLine2:
+      "Mulakan dengan memasukkan asas bulanan, menyebut atau menampal pelan, atau cuba Mod Sampel luar talian.",
+    welcomeTrySampleBtn: "Cuba Mod Sampel",
+    welcomeLoadSampleBtn: "Muat Data Sampel",
+    welcomeDismissBtn: "Tutup",
+    noActivePlansMsg:
+      "Tiada pelan aktif lagi — tambah atau imbas pelan BNPL/ansuran pertama anda untuk jejak kesannya.",
+    noActivePlansCta: "Tambah pelan",
+    overviewEmptyTitle: "Ringkasan 12 Bulan",
+    overviewEmptyDesc:
+      "Lihat bulan mana yang lapang, ketat, atau defisit sebaik sahaja asas bulanan disimpan.",
+    plansEmptyDesc:
+      "Imbas tangkap layar, sebut, atau taip pelan BNPL dan ansuran aktif anda untuk disemak sebelum disimpan.",
+    advisorEmptyDesc:
+      "Tanya sama ada pembelian baharu muat dengan selamat, uji kekangan, atau cari cara sah atasi bulan merah.",
+    wishlistEmptyDesc:
+      "Rancang sehingga 5 pembelian mengikut ruang tunai 12 bulan tanpa mengubah pelan tersimpan.",
+    behindEmptyDesc:
+      "Jika bayaran tertunggak, kira pilihan mengejar yang selamat dan draf surat permohonan yang tenang.",
+    settingsEmptyDesc:
+      "Tetapkan garis asas bulanan, pelarasan mengikut bulan, bahasa paparan, dan penyulitan tempatan pilihan.",
+  },
+  help: {
+    buttonAria: (title) => `Bantuan halaman: ${title}`,
+    closeBtn: "Tutup bantuan",
+    neededLabel: "Diperlukan dahulu:",
+    homeTitle: "Tambah & semak",
+    homeBody:
+      "Sebut, taip, atau muat naik tangkap layar untuk pratonton pembelian baharu atau tambah pelan ansuran aktif.",
+    homeNeeded:
+      "Asas bulanan anda (pendapatan & kos tetap) untuk mengira keputusan 12 bulan.",
+    overviewTitle: "Ringkasan",
+    overviewBody:
+      "Memaparkan status aliran tunai 12 bulan, ruang setiap bulan, dan amaran defisit.",
+    overviewNeeded:
+      "Asas bulanan (pendapatan & kos tetap); pelan aktif adalah pilihan.",
+    plansTitle: "Pelan",
+    plansBody:
+      "Import tangkap layar atau masukkan komitmen BNPL/ansuran aktif secara manual.",
+    plansNeeded:
+      "Butiran pelan (ansuran bulanan, baki bulan, bulan mula); asas membolehkan semakan kesan.",
+    advisorTitle: "Tanya AI",
+    advisorBody:
+      "Ajukan soalan what-if pembelian, cari penyelesaian sah untuk bulan merah, atau tapis dengan kekangan.",
+    advisorNeeded: "Asas bulanan disimpan dahulu.",
+    wishlistTitle: "Senarai Hajat",
+    wishlistBody:
+      "Jadualkan sehingga 5 pembelian secara selamat dalam 12 bulan sebelum dimasukkan ke Pelan.",
+    wishlistNeeded: "Asas bulanan disimpan dahulu.",
+    behindTitle: "Tertunggak",
+    behindBody:
+      "Kira jadual bayaran kejar yang realistik untuk tunggakan, semak yuran T&S, dan draf surat bank.",
+    behindNeeded: "Asas bulanan serta jumlah tertunggak.",
+    settingsTitle: "Tetapan",
+    settingsBody:
+      "Tetapkan garis asas bulanan lalai, pelarasan bulan tertentu, bahasa, dan penyulitan tempatan pilihan.",
+    settingsNeeded:
+      "Tiada prasyarat — mulakan di sini atau guna data Sampel.",
+  },
+  draft: {
+    restoredBanner:
+      "Kerja anda yang belum selesai daripada sesi lalu telah dipulihkan.",
+    discard: "Buang",
+    dismissedNotice:
+      "Draf dibuang. Pelan dan tetapan tersimpan anda tidak berubah.",
+    saveErrorNotice:
+      "Tidak dapat menyimpan draf secara tempatan sekarang — teks anda kekal di skrin sehingga halaman dimuat semula.",
+    restoreErrorNotice:
+      "Tidak dapat memulihkan draf tersimpan — bermula baharu dengan pelan tersimpan anda.",
+  },
 };

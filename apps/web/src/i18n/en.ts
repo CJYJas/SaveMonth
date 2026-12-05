@@ -898,6 +898,110 @@ export const en = {
     addPlansSaveFailed:
       "Could not save plans on this device. Nothing was added.",
   },
+  firstRun: {
+    basicsCardTitle: "One quick step: tell us your basics",
+    basicsCardSubtitle:
+      "We need your monthly take-home pay and fixed costs to calculate real room in integer sen. Leave safety cushion blank for RM 0 (No cushion).",
+    incomeExamplePlaceholder: "e.g. RM 4,000",
+    fixedExamplePlaceholder: "e.g. RM 2,500",
+    bufferOptionalLabel: "Safety Cushion (RM, optional)",
+    bufferExamplePlaceholder: "e.g. RM 300 (or blank for RM 0)",
+    incomeHelp: "Monthly take-home salary",
+    fixedHelp: "Rent, bills, groceries, fuel",
+    bufferHelp: "Leave blank for No cushion (RM 0)",
+    noCushionLabel: "No cushion",
+    saveBasicsBtn: "Save basics & show result",
+    errIncomeRequired: "Enter monthly take-home income above RM 0.",
+    errFixedRequired: "Enter fixed monthly costs (RM 0 or above).",
+    errBufferInvalid: "Enter a non-negative cushion amount or leave blank.",
+    errMonthInvalid: "Enter start month in YYYY-MM format (e.g. 2026-12).",
+    pendingBatchReady: (n: number) =>
+      `We have your ${n} plan${n === 1 ? "" : "s"} ready. Add your basics to see your year.`,
+    pendingDraftReady: (name: string) =>
+      `We have your draft${name ? ` (${name})` : ""} ready. Add your basics to see your year.`,
+    pendingWishlistReady: (n: number) =>
+      `We have your ${n} wishlist item${n === 1 ? "" : "s"} ready. Add your basics to plan them.`,
+    checklistTitle: "Get started",
+    checklistProgress: (done: number, total: number) => `${done} of ${total}`,
+    stepBasicsLabel: "Your basics",
+    stepBasicsCta: "Add your basics",
+    stepPlansLabel: "Add your plans",
+    stepPlansCta: "Add your plans",
+    stepOverviewLabel: "See your year",
+    stepOverviewCta: "See your year",
+    stepDoneBadge: "Done",
+    reopenChecklistBtn: "Show Get Started Checklist",
+    welcomeTitle: "Welcome to SafeMonth",
+    welcomeLine1:
+      "SafeMonth checks BNPL and instalment plans against your real 12-month cash flow — everything stays on your device.",
+    welcomeLine2:
+      "Start by entering your monthly basics, speaking or pasting a plan, or trying offline Sample mode with preloaded figures.",
+    welcomeTrySampleBtn: "Try Sample mode",
+    welcomeLoadSampleBtn: "Load Sample data",
+    welcomeDismissBtn: "Dismiss",
+    noActivePlansMsg:
+      "No active plans yet — add or scan your first BNPL/instalment plan to track its impact.",
+    noActivePlansCta: "Add a plan",
+    overviewEmptyTitle: "12-Month Overview",
+    overviewEmptyDesc:
+      "See which months are clear, tight, or in shortfall once your monthly basics are saved.",
+    plansEmptyDesc:
+      "Scan screenshots, dictate, or type your active BNPL and instalment plans to review before saving.",
+    advisorEmptyDesc:
+      "Ask if a new purchase fits safely, test constraints, or find verified ways to clear red months.",
+    wishlistEmptyDesc:
+      "Plan up to 5 upcoming purchases against your 12-month headroom without touching saved plans.",
+    behindEmptyDesc:
+      "If a payment is overdue, compute safe catch-up options and draft a calm request letter.",
+    settingsEmptyDesc:
+      "Configure your monthly basics, per-month adjustments, language, and optional local encryption.",
+  },
+  help: {
+    buttonAria: (title: string) => `Page help: ${title}`,
+    closeBtn: "Close help",
+    neededLabel: "Needed first:",
+    homeTitle: "Add & check",
+    homeBody:
+      "Speak, type, or drop screenshots to preview a new purchase or add active instalment plans.",
+    homeNeeded:
+      "Your monthly basics (income & fixed costs) to compute a live 12-month verdict.",
+    overviewTitle: "Overview",
+    overviewBody:
+      "Shows your 12-month cash-flow status, headroom per month, and shortfall warnings.",
+    overviewNeeded:
+      "Monthly basics (income & fixed costs); active plans are optional.",
+    plansTitle: "Plans",
+    plansBody:
+      "Import screenshots or enter active BNPL/instalment commitments manually.",
+    plansNeeded:
+      "Plan details (monthly amount, remaining instalments, first due month); basics enable schedule impact.",
+    advisorTitle: "Ask AI",
+    advisorBody:
+      "Ask what-if purchase questions, find verified fixes for red months, or filter slots with constraints.",
+    advisorNeeded: "Monthly basics saved first.",
+    wishlistTitle: "Wishlist",
+    wishlistBody:
+      "Schedule up to 5 purchases safely over 12 months before optionally committing them to Plans.",
+    wishlistNeeded: "Monthly basics saved first.",
+    behindTitle: "I'm Behind",
+    behindBody:
+      "Calculate realistic catch-up schedules for overdue amounts, check T&C fees, and draft a bank letter.",
+    behindNeeded: "Monthly basics plus the overdue amount.",
+    settingsTitle: "Settings",
+    settingsBody:
+      "Set your default monthly baseline, per-month adjustments, display language, and optional local encryption.",
+    settingsNeeded:
+      "Nothing required beforehand — start here or use Sample data.",
+  },
+  draft: {
+    restoredBanner: "Restored your unfinished work from your last session.",
+    discard: "Discard",
+    dismissedNotice: "Draft discarded. Your saved plans and setup are unchanged.",
+    saveErrorNotice:
+      "Could not save your draft locally right now — your typing stays on screen until you refresh.",
+    restoreErrorNotice:
+      "Could not restore saved drafts — starting fresh with your saved plans.",
+  },
 } as const;
 
 export type StringsTable = {

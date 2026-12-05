@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type BehindProposal,
   type BehindSolveResult,
@@ -21,6 +21,10 @@ import type { AppMode } from "../../auth/AuthControls";
 import { formatSenToRM } from "../../format";
 import { useT } from "../../i18n";
 import { createSampleRouting } from "../../sample/sampleFlow";
+import { deriveSetupStatus } from "../../setupStatus";
+import type { BehindDraftState } from "../../storage/draftStore";
+import { InlineBasicsCard } from "../InlineBasicsCard";
+import { PageHelpButton } from "../PageHelpButton";
 import { ProvenanceBadge } from "../ProvenanceBadge";
 import { Button, Card, Mascot, Notice } from "../ui";
 
@@ -45,6 +49,9 @@ interface BehindViewProps {
     purchase: Purchase;
   }) => void;
   onOpenSettings?: () => void;
+  onApplySetup?: ((setup: Setup) => void) | undefined;
+  initialDraft?: BehindDraftState | undefined;
+  onDraftChange?: ((draft: BehindDraftState) => void) | undefined;
 }
 
 /**
@@ -67,23 +74,47 @@ export function BehindView({
   initialProvenance,
   onPreviewProposal,
   onOpenSettings,
+  onApplySetup,
+  initialDraft,
+  onDraftChange,
 }: BehindViewProps) {
   const t = useT();
-  const [overdueInput, setOverdueInput] = useState(initialOverdueInput);
-  const [lateCountInput, setLateCountInput] = useState(
-    initialLateInstalmentsInput,
+  const setupStatus = deriveSetupStatus(setup);
+  const activeSetup = setupStatus === "complete" ? setup : null;
+  const [overdueInput, setOverdueInput] = useState(
+    initialDraft?.overdueInput ?? initialOverdueInput,
   );
-  const [issuer, setIssuer] = useState("");
+  const [lateCountInput, setLateCountInput] = useState(
+    initialDraft?.lateCountInput ?? initialLateInstalmentsInput,
+  );
+  const initialParsedOverdue =
+    initialResult === undefined || initialResult === null
+      ? normaliseMoney(initialDraft?.overdueInput ?? initialOverdueInput)
+      : null;
+  const initialRestoredResult =
+    initialResult ??
+    (activeSetup &&
+    initialDraft?.draftText?.trim() &&
+    initialParsedOverdue?.ok &&
+    initialParsedOverdue.value > 0
+      ? solveBehindProposals(activeSetup, plans, initialParsedOverdue.value)
+      : null);
+
+  const [issuer, setIssuer] = useState(initialDraft?.issuer ?? "");
   const [overdueSen, setOverdueSen] = useState<number | null>(
-    initialResult?.overdueAmountSen ?? null,
+    initialRestoredResult?.overdueAmountSen ?? null,
   );
   const [lateCount, setLateCount] = useState<number | undefined>(undefined);
-  const [result, setResult] = useState<BehindSolveResult | null>(initialResult);
+  const [result, setResult] = useState<BehindSolveResult | null>(
+    initialRestoredResult,
+  );
   const [selectedProposal, setSelectedProposal] =
-    useState<BehindProposal | null>(initialResult?.proposals[0] ?? null);
+    useState<BehindProposal | null>(
+      initialRestoredResult?.proposals[0] ?? null,
+    );
   const [formError, setFormError] = useState<string | null>(null);
 
-  const [termsText, setTermsText] = useState("");
+  const [termsText, setTermsText] = useState(initialDraft?.termsText ?? "");
   const [verifiedFees, setVerifiedFees] = useState<VerifiedFee[]>([]);
   const [feeProvenance, setFeeProvenance] = useState<
     CompletionProvenance | undefined
@@ -91,7 +122,21 @@ export function BehindView({
   const [feeBusy, setFeeBusy] = useState(false);
   const [feeNote, setFeeNote] = useState<string | null>(null);
 
-  const [draftText, setDraftText] = useState(initialDraftText);
+  const [draftText, setDraftText] = useState(
+    initialDraft?.draftText ?? initialDraftText,
+  );
+
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+  useEffect(() => {
+    onDraftChangeRef.current?.({
+      overdueInput,
+      lateCountInput,
+      issuer,
+      termsText,
+      draftText,
+    });
+  }, [overdueInput, lateCountInput, issuer, termsText, draftText]);
   const [draftBusy, setDraftBusy] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
   const [draftProvenance, setDraftProvenance] = useState<
@@ -219,28 +264,65 @@ export function BehindView({
   return (
     <div className="space-y-4">
       <Card radius="xl" padding="sm" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-[var(--sm-ink)] sm:text-lg">
               {t("behind.title")}
             </h2>
             <p className="text-xs text-[var(--sm-ink-muted)]">
-              {setup
-                ? t("behind.subtitleWithStart", [setup.startMonth])
-                : t("behind.subtitleDefault")}
+              {activeSetup
+                ? t("behind.subtitleWithStart", [activeSetup.startMonth])
+                : t("firstRun.behindEmptyDesc")}
             </p>
           </div>
-          {!setup && onOpenSettings && (
-            <Button
-              type="button"
-              variant="secondary"
-              compact
-              onClick={onOpenSettings}
-            >
-              {t("dashboard.openBudgetSetup")}
-            </Button>
-          )}
+          <div className="flex items-center gap-2">
+            {!activeSetup && onOpenSettings && (
+              <Button
+                type="button"
+                variant="secondary"
+                compact
+                onClick={onOpenSettings}
+              >
+                {t("dashboard.openBudgetSetup")}
+              </Button>
+            )}
+            <PageHelpButton page="behind" />
+          </div>
         </div>
+
+        {!activeSetup && (
+          <InlineBasicsCard
+            onApplySetup={(nextSetup) => {
+              onApplySetup?.(nextSetup);
+              if (overdueInput.trim()) {
+                const parsedAmt = normaliseMoney(overdueInput);
+                if (parsedAmt.ok && parsedAmt.value > 0) {
+                  let parsedLate: number | undefined;
+                  if (lateCountInput.trim()) {
+                    const n = Number(lateCountInput.trim());
+                    if (Number.isInteger(n) && n > 0) parsedLate = n;
+                  }
+                  const solved = solveBehindProposals(
+                    nextSetup,
+                    plans,
+                    parsedAmt.value,
+                  );
+                  setOverdueSen(parsedAmt.value);
+                  setLateCount(parsedLate);
+                  setResult(solved);
+                  setSelectedProposal(solved.proposals[0] ?? null);
+                  setFormError(null);
+                }
+              }
+            }}
+            initialStartMonth={setup?.startMonth}
+            pendingSummary={
+              overdueInput.trim()
+                ? t("firstRun.pendingDraftReady", [overdueInput.trim()])
+                : undefined
+            }
+          />
+        )}
 
         {/* Always visible above the fold on 360px screens */}
         <Notice tone="warning">

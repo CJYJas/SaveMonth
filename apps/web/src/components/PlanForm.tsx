@@ -247,11 +247,30 @@ export function PlanForm({
       </form>
 
       {plans.length === 0 ? (
-        <div className="mt-5 flex items-center gap-3 rounded-2xl border border-dashed border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] px-4 py-3.5">
-          <Mascot mood="resting" size={42} />
-          <p className="text-xs leading-relaxed text-[var(--sm-ink-muted)]">
-            {t("planForm.emptyNote")}
-          </p>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-[var(--sm-border-strong)] bg-[var(--sm-surface-soft)] px-4 py-3.5">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <Mascot mood="resting" size={42} />
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-[var(--sm-ink)]">
+                {t("firstRun.noActivePlansMsg")}
+              </p>
+              <p className="text-xs leading-relaxed text-[var(--sm-ink-muted)]">
+                {t("planForm.emptyNote")}
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            compact
+            onClick={() => {
+              if (typeof document !== "undefined") {
+                document.getElementById("plan-name")?.focus();
+              }
+            }}
+          >
+            {t("firstRun.noActivePlansCta")}
+          </Button>
         </div>
       ) : (
         <ul className="mt-5 space-y-2 border-t border-[var(--sm-border)] pt-4">

@@ -39,7 +39,15 @@ import {
   routeForTab,
   tabFromPathname,
 } from "./components/layout/AppShell";
+import { FirstVisitBanner } from "./components/FirstVisitBanner";
+import { GetStartedChecklist } from "./components/GetStartedChecklist";
+import { RestoredWorkBanner } from "./components/RestoredWorkBanner";
 import { nextPlanId } from "./components/PlanForm";
+import {
+  deriveSetupStatus,
+  readWelcomeDismissed,
+  writeWelcomeDismissed,
+} from "./setupStatus";
 import { StorageControls } from "./components/StorageControls";
 import { Button, Card, Mascot, Notice } from "./components/ui";
 import { AdvisorView } from "./components/views/AdvisorView";
@@ -53,6 +61,16 @@ import {
   SAMPLE_FIXTURE_PLANS,
   SAMPLE_FIXTURE_SETUP,
 } from "./sample/sampleFlow";
+import {
+  clearAllDrafts,
+  createDraftDebouncer,
+  hasNonEmptyDrafts,
+  loadDraft,
+  sanitizeDraftState,
+  saveDraft,
+  type DraftDebouncer,
+  type DraftSections,
+} from "./storage/draftStore";
 import {
   createLocalStorage,
   type LocalStorageService,
@@ -85,7 +103,7 @@ import { LanguageSwitcher } from "./components/LanguageSwitcher";
 export interface AppProps {
   publishableKeyOverride?: string | undefined;
   devBypassOverride?: boolean | undefined;
-  clerkAuthOverride?: { isLoaded: boolean; isSignedIn: boolean } | undefined;
+  clerkAuthOverride?: { isLoaded: boolean; isSignedIn: boolean; userId?: string | null } | undefined;
   signInCtaSlotOverride?: ReactNode | undefined;
   headerAuthOverride?: ReactNode | undefined;
   localStoreOverride?: LocalStorageService | undefined;
@@ -97,6 +115,7 @@ interface AppSharedUiProps {
   clerkGateEnabled: boolean;
   initialMode: AppMode;
   clerkSignedIn?: boolean;
+  clerkUserId?: string | null | undefined;
   language: AppLanguage;
   letterLanguage: "en" | "ms";
   theme: ThemeMode;
@@ -115,6 +134,7 @@ function AppContent({
   clerkGateEnabled,
   initialMode,
   clerkSignedIn,
+  clerkUserId,
   language,
   letterLanguage,
   theme,
@@ -178,9 +198,43 @@ function AppContent({
       : "home",
   );
   const [pendingAutoFix, setPendingAutoFix] = useState(false);
+  const [welcomeDismissed, setWelcomeDismissed] = useState<boolean>(() =>
+    readWelcomeDismissed(),
+  );
+  const [overviewViewed, setOverviewViewed] = useState(false);
+  const [checklistReopened, setChecklistReopened] = useState(false);
+
+  const [draftSections, setDraftSections] = useState<DraftSections>({});
+  const draftSectionsRef = useRef<DraftSections>({});
+  const [draftResetKey, setDraftResetKey] = useState(0);
+  const [restoredBannerVisible, setRestoredBannerVisible] = useState(false);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const draftDebouncerRef = useRef<DraftDebouncer | null>(null);
+  const draftLoadedKeyRef = useRef<string | null>(null);
+
+  const draftScope =
+    mode === "sample"
+      ? "sample"
+      : clerkUserId
+        ? clerkUserId
+        : "live-local";
+  const canPersistDrafts = mode === "sample" || persistenceAllowed;
 
   function navigateToTab(nextTab: AppTab) {
     setActiveTab(nextTab);
+    if (nextTab === "overview") {
+      setOverviewViewed(true);
+    }
+    if (hasNonEmptyDrafts(draftSectionsRef.current)) {
+      const updated = sanitizeDraftState({
+        ...draftSectionsRef.current,
+        activeTab: nextTab,
+      });
+      if (JSON.stringify(updated) !== JSON.stringify(draftSectionsRef.current)) {
+        draftSectionsRef.current = updated;
+        draftDebouncerRef.current?.schedule();
+      }
+    }
     if (typeof window !== "undefined" && window.history?.pushState) {
       const nextRoute = routeForTab(nextTab);
       if (window.location.pathname !== nextRoute) {
@@ -391,6 +445,133 @@ function AppContent({
     setStorageError(null);
   }
 
+  async function persistDraftNow(
+    overrideSections: DraftSections = draftSectionsRef.current,
+    passphraseOverride: string | null = activePassphrase,
+  ) {
+    if (!canPersistDrafts) return;
+    if (mode === "live" && (storageStatus === "loading" || storageStatus === "locked")) {
+      return;
+    }
+    const res = await saveDraft({
+      mode,
+      scope: draftScope,
+      drafts: overrideSections,
+      passphrase: passphraseOverride ?? undefined,
+      idbStore: storageRef.current?.getKeyValueStore?.(),
+    });
+    if (!res.ok && res.error) {
+      setDraftNotice(t("draft.saveErrorNotice"));
+    }
+  }
+
+  const persistDraftNowRef = useRef(persistDraftNow);
+  persistDraftNowRef.current = persistDraftNow;
+
+  useEffect(() => {
+    const debouncer = createDraftDebouncer(() => persistDraftNowRef.current(), 500);
+    draftDebouncerRef.current = debouncer;
+
+    function handleVisibilityChange() {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        void debouncer.flush();
+      }
+    }
+    function handlePageHide() {
+      void debouncer.flush();
+    }
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", handlePageHide);
+    }
+    return () => {
+      debouncer.cancel();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pagehide", handlePageHide);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!canPersistDrafts) return;
+    if (mode === "live" && (storageStatus === "loading" || storageStatus === "locked")) {
+      return;
+    }
+    const loadKey = `${mode}:${draftScope}:${activePassphrase ?? "plain"}`;
+    if (draftLoadedKeyRef.current === loadKey) return;
+    draftLoadedKeyRef.current = loadKey;
+
+    let cancelled = false;
+    void loadDraft({
+      mode,
+      scope: draftScope,
+      storeLocked: mode === "live" && storageStatus === "locked",
+      passphrase: activePassphrase ?? undefined,
+      idbStore: storageRef.current?.getKeyValueStore?.(),
+    }).then((res) => {
+      if (cancelled) return;
+      if (res.status === "restored") {
+        draftSectionsRef.current = res.drafts;
+        setDraftSections(res.drafts);
+        setDraftResetKey((k) => k + 1);
+        setRestoredBannerVisible(true);
+        setDraftNotice(null);
+        if (res.drafts.activeTab && res.drafts.activeTab !== activeTab) {
+          setActiveTab(res.drafts.activeTab);
+        }
+      } else if (res.status === "error") {
+        setDraftNotice(t("draft.restoreErrorNotice"));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canPersistDrafts, mode, draftScope, storageStatus, activePassphrase]);
+
+  const handleSectionDraftChange = useCallback(
+    <K extends keyof Omit<DraftSections, "activeTab">>(
+      section: K,
+      data: DraftSections[K],
+    ) => {
+      const candidate: DraftSections = {
+        ...draftSectionsRef.current,
+        [section]: data,
+      };
+      if (hasNonEmptyDrafts(candidate)) {
+        candidate.activeTab = activeTab;
+      }
+      const next = sanitizeDraftState(candidate);
+      if (JSON.stringify(next) === JSON.stringify(draftSectionsRef.current)) {
+        return;
+      }
+      draftSectionsRef.current = next;
+      if (restoredBannerVisible && !hasNonEmptyDrafts(next)) {
+        setRestoredBannerVisible(false);
+      }
+      draftDebouncerRef.current?.schedule();
+    },
+    [activeTab, restoredBannerVisible],
+  );
+
+  async function handleDiscardDrafts() {
+    draftDebouncerRef.current?.cancel();
+    draftSectionsRef.current = {};
+    setDraftSections({});
+    setDraftResetKey((k) => k + 1);
+    setRestoredBannerVisible(false);
+    setDraftNotice(t("draft.dismissedNotice"));
+    await clearAllDrafts({
+      scope: draftScope,
+      idbStore: storageRef.current?.getKeyValueStore?.(),
+    });
+  }
+
   async function handleEnableEncryption(passphrase: string) {
     if (!persistenceAllowed) {
       if (mode === "live" && !clerkSignedInActive && !devBypassAuth) {
@@ -400,6 +581,7 @@ function AppContent({
     }
     setActivePassphrase(passphrase);
     await persistState(setup, plans, passphrase);
+    await persistDraftNow(draftSectionsRef.current, passphrase);
   }
 
   async function handleDisableEncryption() {
@@ -411,9 +593,20 @@ function AppContent({
     }
     setActivePassphrase(null);
     await persistState(setup, plans, null);
+    await persistDraftNow(draftSectionsRef.current, null);
   }
 
   async function handleClearData() {
+    draftDebouncerRef.current?.cancel();
+    draftSectionsRef.current = {};
+    setDraftSections({});
+    setDraftResetKey((k) => k + 1);
+    setRestoredBannerVisible(false);
+    setDraftNotice(null);
+    await clearAllDrafts({
+      scope: draftScope,
+      idbStore: storageRef.current?.getKeyValueStore?.(),
+    });
     if (canReadDeviceStorage && persistenceAllowed) {
       await storageRef.current?.clear();
     }
@@ -449,7 +642,23 @@ function AppContent({
     navigateToTab("overview");
   }
 
-  const baselineSchedule = setup ? buildSchedule(setup, plans) : null;
+  function handleApplySetup(nextSetup: Setup) {
+    setSetup(nextSetup);
+    setWhatIfResult(null);
+    void persistState(nextSetup, plans);
+  }
+
+  function handleDismissWelcome() {
+    setWelcomeDismissed(true);
+    writeWelcomeDismissed(true);
+  }
+
+  const setupStatus = deriveSetupStatus(setup);
+  const baselineSchedule =
+    setup && setupStatus === "complete" ? buildSchedule(setup, plans) : null;
+  const effectiveOverviewViewed =
+    overviewViewed ||
+    (activeTab === "overview" && setupStatus === "complete" && plans.length >= 1);
   const displayedSchedule = solverPreview
     ? solverPreview.schedule
     : previewFix
@@ -482,7 +691,7 @@ function AppContent({
   }, [previewFix, displayedSchedule, whatIfResult, baselineSchedule]);
 
   useEffect(() => {
-    if (!setup || typeof Worker === "undefined") {
+    if (!setup || setupStatus !== "complete" || typeof Worker === "undefined") {
       setProbabilities(null);
       setSimulating(false);
       return;
@@ -555,6 +764,22 @@ function AppContent({
       </Card>
     ) : undefined;
 
+  const checklistNode = (
+    <GetStartedChecklist
+      setupStatus={setupStatus}
+      plansCount={plans.length}
+      overviewViewed={effectiveOverviewViewed}
+      forceShow={checklistReopened}
+      onStepBasics={() => navigateToTab("settings")}
+      onStepPlans={() => navigateToTab("plans")}
+      onStepOverview={() => {
+        setOverviewViewed(true);
+        navigateToTab("overview");
+      }}
+      onDismiss={() => setChecklistReopened(false)}
+    />
+  );
+
   return (
     <AppShell
       activeTab={activeTab}
@@ -582,6 +807,19 @@ function AppContent({
         )
       }
     >
+      {!welcomeDismissed && (
+        <FirstVisitBanner
+          mode={mode}
+          onTrySample={() => {
+            if (mode !== "sample") {
+              setMode("sample");
+            }
+            handleLoadSampleFixture();
+            handleDismissWelcome();
+          }}
+          onDismiss={handleDismissWelcome}
+        />
+      )}
       {mode === "sample" && (
         <div className="mb-4">
           <Notice tone="info">
@@ -599,6 +837,14 @@ function AppContent({
               )}
             </div>
           </Notice>
+        </div>
+      )}
+      {restoredBannerVisible && (
+        <RestoredWorkBanner onDiscard={() => void handleDiscardDrafts()} />
+      )}
+      {draftNotice && (
+        <div className="mb-4">
+          <Notice tone="info">{draftNotice}</Notice>
         </div>
       )}
       {authSavePrompt && (
@@ -653,6 +899,7 @@ function AppContent({
         <>
           {activeTab === "home" && (
             <HomeView
+              key={`home-${draftResetKey}`}
               setup={setup}
               plans={plans}
               schedule={displayedSchedule}
@@ -660,11 +907,10 @@ function AppContent({
               simulating={simulating}
               mode={mode}
               routing={routing}
-              onApplySetup={(nextSetup) => {
-                setSetup(nextSetup);
-                setWhatIfResult(null);
-                void persistState(nextSetup, plans);
-              }}
+              checklist={checklistNode}
+              initialDraft={draftSections.home}
+              onDraftChange={(d) => handleSectionDraftChange("home", d)}
+              onApplySetup={handleApplySetup}
               onPlanSaved={(plan) => {
                 const nextPlans = [...plans, plan];
                 setPlans(nextPlans);
@@ -693,6 +939,7 @@ function AppContent({
           {activeTab === "overview" && (
             <DashboardView
               setup={setup}
+              plansCount={plans.length}
               schedule={displayedSchedule}
               probabilities={probabilities}
               simulating={simulating}
@@ -701,6 +948,8 @@ function AppContent({
                 previewFix || solverPreview || whatIfResult,
               )}
               mode={mode}
+              checklist={checklistNode}
+              onApplySetup={handleApplySetup}
               onResetPreview={() => {
                 setWhatIfResult(null);
                 setFixResult(null);
@@ -721,6 +970,7 @@ function AppContent({
 
           {activeTab === "plans" && (
             <PlansView
+              key={`plans-${draftResetKey}`}
               setup={setup}
               plans={plans}
               routing={routing}
@@ -728,6 +978,8 @@ function AppContent({
               fallbackEnabled={fallbackEnabled}
               nextPlanId={nextPlanId(plans)}
               manualNotice={manualNotice}
+              initialDraft={draftSections.planImport}
+              onDraftChange={(d) => handleSectionDraftChange("planImport", d)}
               onPlanConfirmed={(plan) => {
                 const nextPlans = [...plans, plan];
                 setPlans(nextPlans);
@@ -755,6 +1007,7 @@ function AppContent({
 
           {activeTab === "advisor" && (
             <AdvisorView
+              key={`advisor-${draftResetKey}`}
               setup={setup}
               plans={plans}
               routing={routing}
@@ -765,6 +1018,10 @@ function AppContent({
               pendingAutoFix={pendingAutoFix}
               targetFixMonth={targetFixMonth}
               hasPreviewApplied={Boolean(previewFix || solverPreview)}
+              initialWhatIfDraft={draftSections.whatIf}
+              onWhatIfDraftChange={(d) => handleSectionDraftChange("whatIf", d)}
+              initialSolverDraft={draftSections.solver}
+              onSolverDraftChange={(d) => handleSectionDraftChange("solver", d)}
               onAutoFixConsumed={() => setPendingAutoFix(false)}
               onResult={(res) => {
                 setWhatIfResult(res);
@@ -794,33 +1051,42 @@ function AppContent({
                 setSolverPreview(opt);
               }}
               onOpenOverview={() => navigateToTab("overview")}
+              onApplySetup={handleApplySetup}
               {...(transcribeAudio ? { onTranscribeAudio: transcribeAudio } : {})}
             />
           )}
 
           {activeTab === "behind" && (
             <BehindView
+              key={`behind-${draftResetKey}`}
               setup={setup}
               plans={plans}
               routing={routing}
               mode={mode}
+              initialDraft={draftSections.behind}
+              onDraftChange={(d) => handleSectionDraftChange("behind", d)}
               onPreviewProposal={(opt) => {
                 setPreviewFix(null);
                 setSolverPreview(opt);
                 navigateToTab("overview");
               }}
               onOpenSettings={() => navigateToTab("settings")}
+              onApplySetup={handleApplySetup}
             />
           )}
 
           {activeTab === "wishlist" && (
             <WishlistView
+              key={`wishlist-${draftResetKey}`}
               setup={setup}
               plans={plans}
               routing={routing}
               mode={mode}
               language={language === "auto" ? "en" : language}
+              initialDraft={draftSections.wishlist}
+              onDraftChange={(d) => handleSectionDraftChange("wishlist", d)}
               onOpenSettings={() => navigateToTab("settings")}
+              onApplySetup={handleApplySetup}
               onCommitPlans={async (nextPlans) => {
                 const res = await handleCommitPlans(nextPlans);
                 if (res.ok) {
@@ -845,11 +1111,7 @@ function AppContent({
               onLetterLanguageChange={onLetterLanguageChange}
               t={t}
               setup={setup}
-              onApplySetup={(nextSetup) => {
-                setSetup(nextSetup);
-                setWhatIfResult(null);
-                void persistState(nextSetup, plans);
-              }}
+              onApplySetup={handleApplySetup}
               showEvalSlide={showEvalSlide}
               onToggleEvalSlide={() => setShowEvalSlide((v) => !v)}
               onLoadSampleSetup={handleLoadSampleSetup}
@@ -862,6 +1124,10 @@ function AppContent({
               onDisableEncryption={handleDisableEncryption}
               onClearData={handleClearData}
               persistenceBlocked={!persistenceAllowed}
+              onReopenChecklist={() => {
+                setChecklistReopened(true);
+                navigateToTab("home");
+              }}
               {...(onReturnToSignIn ? { onReturnToSignIn } : {})}
             />
           )}
@@ -874,6 +1140,7 @@ function AppContent({
 interface ClerkGatedViewProps {
   isLoaded: boolean;
   isSignedIn: boolean;
+  userId?: string | null | undefined;
   publishableKey: string | undefined;
   devBypassAuth: boolean;
   clerkGateEnabled: boolean;
@@ -892,6 +1159,7 @@ interface ClerkGatedViewProps {
 function ClerkGatedView({
   isLoaded,
   isSignedIn,
+  userId,
   publishableKey,
   devBypassAuth,
   clerkGateEnabled,
@@ -908,13 +1176,23 @@ function ClerkGatedView({
 }: ClerkGatedViewProps) {
   const [guestSampleEntered, setGuestSampleEntered] = useState(false);
   const wasSignedInRef = useRef(isSignedIn);
+  const lastSignedInUserIdRef = useRef<string | null | undefined>(userId);
 
   useEffect(() => {
-    if (wasSignedInRef.current !== isSignedIn) {
-      setGuestSampleEntered(false);
-      wasSignedInRef.current = isSignedIn;
+    if (isSignedIn && userId) {
+      lastSignedInUserIdRef.current = userId;
     }
-  }, [isSignedIn]);
+    if (wasSignedInRef.current && !isSignedIn) {
+      setGuestSampleEntered(false);
+      void clearAllDrafts({
+        scope: lastSignedInUserIdRef.current ?? "live-local",
+        idbStore: localStoreOverride?.getKeyValueStore?.(),
+      });
+    } else if (wasSignedInRef.current !== isSignedIn) {
+      setGuestSampleEntered(false);
+    }
+    wasSignedInRef.current = isSignedIn;
+  }, [isSignedIn, userId, localStoreOverride]);
 
   function handleReturnToSignIn() {
     setGuestSampleEntered(false);
@@ -967,6 +1245,7 @@ function ClerkGatedView({
       clerkGateEnabled={clerkGateEnabled}
       initialMode={isSignedIn ? "live" : "sample"}
       clerkSignedIn={isSignedIn}
+      clerkUserId={userId}
       language={language}
       letterLanguage={letterLanguage}
       theme={theme}
@@ -982,12 +1261,13 @@ function ClerkGatedView({
 }
 
 function ClerkLiveGate(props: Omit<ClerkGatedViewProps, "isLoaded" | "isSignedIn">) {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, userId } = useAuth();
   return (
     <ClerkGatedView
       {...props}
       isLoaded={isLoaded}
       isSignedIn={Boolean(isSignedIn)}
+      userId={userId}
     />
   );
 }
@@ -1075,6 +1355,7 @@ export function App({
             {...sharedUiProps}
             isLoaded={clerkAuthOverride.isLoaded}
             isSignedIn={clerkAuthOverride.isSignedIn}
+            userId={clerkAuthOverride.userId}
             {...(signInCtaSlotOverride !== undefined
               ? { signInCtaSlotOverride }
               : {})}

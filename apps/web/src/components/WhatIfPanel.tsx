@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { buildSchedule, type Plan, type Schedule, type Setup, type YearMonth } from "@safemonth/core";
 import {
   type CompletionProvenance,
@@ -12,6 +12,7 @@ import {
 import type { AppMode } from "../auth/AuthControls";
 import { type CommitPlansResult, useFixApplier } from "../fixApply";
 import { useT } from "../i18n";
+import type { WhatIfDraftState } from "../storage/draftStore";
 import {
   createSampleRouting,
   SAMPLE_DEMO_PURCHASE_QUESTION,
@@ -39,6 +40,8 @@ interface WhatIfPanelProps {
   onCommitPlans?: ((nextPlans: Plan[]) => Promise<CommitPlansResult> | CommitPlansResult) | undefined;
   onUndoFixApplied?: (() => void) | undefined;
   onClearResult: () => void;
+  initialDraft?: WhatIfDraftState | undefined;
+  onDraftChange?: ((draft: WhatIfDraftState) => void) | undefined;
   onTranscribeAudio?: (audio: Blob) => Promise<{
     text: string;
     provenance?: CompletionProvenance;
@@ -62,10 +65,17 @@ export function WhatIfPanel({
   onCommitPlans,
   onUndoFixApplied,
   onClearResult,
+  initialDraft,
+  onDraftChange,
   onTranscribeAudio,
 }: WhatIfPanelProps) {
   const t = useT();
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(initialDraft?.question ?? "");
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+  useEffect(() => {
+    onDraftChangeRef.current?.({ question });
+  }, [question]);
   const [busy, setBusy] = useState(false);
   const [fixBusy, setFixBusy] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);

@@ -24,6 +24,7 @@ export interface StoredFinancialData {
 export interface KeyValueStore {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
+  remove?(key: string): Promise<void>;
   clear(): Promise<void>;
 }
 
@@ -48,6 +49,7 @@ export interface LocalStorageService {
   unlock(passphrase: string): Promise<UnlockResult>;
   save(data: StoredFinancialData, passphrase?: string): Promise<void>;
   clear(): Promise<void>;
+  getKeyValueStore?(): KeyValueStore;
 }
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
@@ -107,6 +109,10 @@ export function createIdbStore(): KeyValueStore {
     async set(key, value) {
       const db = await dbPromise;
       await db.put(STORE_NAME, value, key);
+    },
+    async remove(key) {
+      const db = await dbPromise;
+      await db.delete(STORE_NAME, key);
     },
     async clear() {
       const db = await dbPromise;
@@ -219,6 +225,9 @@ export function createLocalStorage(
 
     async clear(): Promise<void> {
       await store.clear();
+    },
+    getKeyValueStore(): KeyValueStore {
+      return store;
     },
   };
 }

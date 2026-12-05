@@ -8,6 +8,7 @@ import { SAMPLE_EVAL_REPORT } from "../../sample/sampleEvalReport";
 import type { ProxyReachability } from "../layout/AppShell";
 import { EvalSummarySlide } from "../EvalSummarySlide";
 import { LanguageSwitcher } from "../LanguageSwitcher";
+import { PageHelpButton } from "../PageHelpButton";
 import { SetupForm } from "../SetupForm";
 import { StorageControls } from "../StorageControls";
 import { Button, Card, Notice } from "../ui";
@@ -37,6 +38,7 @@ interface SettingsViewProps {
   onClearData: () => Promise<void>;
   persistenceBlocked?: boolean | undefined;
   onReturnToSignIn?: (() => void) | undefined;
+  onReopenChecklist?: (() => void) | undefined;
 }
 
 /** Settings tab: Monthly Budget Setup, Access / Proxy status, Demo Rehearsal, and Device Storage. */
@@ -65,6 +67,7 @@ export function SettingsView({
   onClearData,
   persistenceBlocked = false,
   onReturnToSignIn,
+  onReopenChecklist,
 }: SettingsViewProps) {
   const hasClerk = Boolean(publishableKey?.trim());
 
@@ -81,6 +84,30 @@ export function SettingsView({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-extrabold tracking-tight text-[var(--sm-ink)] sm:text-2xl">
+            {t("nav.settings")}
+          </h1>
+          <p className="mt-0.5 text-xs text-[var(--sm-ink-muted)] sm:text-sm">
+            {t("firstRun.settingsEmptyDesc")}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {onReopenChecklist && (
+            <Button
+              type="button"
+              variant="secondary"
+              compact
+              onClick={onReopenChecklist}
+            >
+              {t("firstRun.reopenChecklistBtn")}
+            </Button>
+          )}
+          <PageHelpButton page="settings" />
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <SetupForm setup={setup} onApply={onApplySetup} />
 
