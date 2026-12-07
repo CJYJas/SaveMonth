@@ -2,9 +2,6 @@
 
 ### See all your Malaysian BNPL and instalment plans stacked together over 12 months before a single tight month breaks your budget.
 
-[🚀 Live Demo][SafeMonth Demo](https://savemonth.vercel.app/ "Open live web app") 
-[🎥 Watch Demo]([YOUR_VIDEO_URL])
-
 ![AI](https://img.shields.io/badge/AI-YTL%20ILMU-16A34A?style=for-the-badge)
 ![Language](https://img.shields.io/badge/Language-TypeScript-3178C6?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/Tests-277%20Passing-brightgreen?style=for-the-badge)
@@ -17,7 +14,7 @@
 | | |
 |---|---|
 | 🌐 **Live Application** | [SafeMonth Demo](https://savemonth.vercel.app/ "Open live web app") |
-| 🎬 **Demo Video** | [Watch the 2-minute demo]([YOUR_VIDEO_URL]) |
+| 🎬 **Demo Video** | [Watch the 2-minute demo]([[YOUR_VIDEO_URL]](https://drive.google.com/file/d/1Kl_TPks1iRDlCvqz5rZ2QsMDYD7TYrTc/view?usp=sharing)) |
 | 🧪 **Offline Sample** | Click **Try offline Sample mode** on the landing screen |
 | 🔐 **Live AI Mode** | Sign in with Google or email via Clerk |
 | 🌏 **Languages** | English, Bahasa Melayu, Simplified Chinese (Beta), Tamil (Beta) |
