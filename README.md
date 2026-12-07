@@ -14,7 +14,7 @@
 | | |
 |---|---|
 | 🌐 **Live Application** | [SafeMonth Demo](https://savemonth.vercel.app/ "Open live web app") |
-| 🎬 **Demo Video** | [Watch the 2-minute demo]([[YOUR_VIDEO_URL]](https://drive.google.com/file/d/1Kl_TPks1iRDlCvqz5rZ2QsMDYD7TYrTc/view?usp=sharing)) |
+| 🎬 **Demo Video** | [Watch the 2-minute demo](https://drive.google.com/file/d/1Kl_TPks1iRDlCvqz5rZ2QsMDYD7TYrTc/view?usp=sharing) |
 | 🧪 **Offline Sample** | Click **Try offline Sample mode** on the landing screen |
 | 🔐 **Live AI Mode** | Sign in with Google or email via Clerk |
 | 🌏 **Languages** | English, Bahasa Melayu, Simplified Chinese (Beta), Tamil (Beta) |
