@@ -484,26 +484,21 @@ export function createSampleBatchIntentRouting(input: string): RoleRouting {
   };
 }
 
-function encodeSampleSvg(title: string, amount: string, term: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><rect width="120" height="120" rx="14" fill="#0f766e"/><text x="12" y="34" font-family="sans-serif" font-size="13" font-weight="bold" fill="#fff">${title}</text><text x="12" y="64" font-family="sans-serif" font-size="16" font-weight="bold" fill="#fef08a">${amount}</text><text x="12" y="88" font-family="sans-serif" font-size="12" fill="#ccfbf1">${term}</text></svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
-
 export const SAMPLE_SCREENSHOT_ITEMS = [
   {
     id: "sample-shot-spay",
     label: "spaylater.png",
-    imageUrl: encodeSampleSvg("SPayLater", "RM90/mo", "3 months left"),
+    imageUrl: "/images/sample-spaylater.jpg",
   },
   {
     id: "sample-shot-atome",
     label: "atome.png",
-    imageUrl: encodeSampleSvg("Atome", "RM150/mo", "5 months left"),
+    imageUrl: "/images/sample-atome.jpg",
   },
   {
     id: "sample-shot-grab",
     label: "grab.png",
-    imageUrl: encodeSampleSvg("Grab PayLater", "RM80/mo", "2 months left"),
+    imageUrl: "/images/sample-grab.jpg",
   },
 ] as const;
 
